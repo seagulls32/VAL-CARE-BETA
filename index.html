@@ -1,8 +1,13 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Val's Care Record</title><style>body{font:16px system-ui;background:#edf3f5;color:#234653;margin:0}header{background:#234653;color:white;padding:18px}main,nav{max-width:850px;margin:auto;padding:12px}nav{display:flex;flex-wrap:wrap;gap:6px}button,input,select,textarea{font:inherit;padding:10px;border:1px solid #a9bec5;border-radius:7px}button{background:#234653;color:white;cursor:pointer}input:not([type=checkbox]),select,textarea{box-sizing:border-box;width:100%;margin:5px 0 12px}section{background:white;padding:16px;border-radius:12px;margin-bottom:12px}h2,h3{margin-top:0}article{border-bottom:1px solid #ddd;padding:12px 0;overflow-wrap:anywhere}label{display:block}small{color:#526b76}aside{padding:12px;background:#fff0d5;color:#664500}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.metric{font-size:26px;font-weight:bold}.given{color:#17643b}.refused,.omitted{color:#a32323}.delayed{color:#805500}.voided{opacity:.65}details{margin-top:8px}button:disabled{opacity:.5}fieldset{border:1px solid #ccd8dc;margin-bottom:12px}fieldset label{padding:7px 0}</style><header><h2>Val's Care Record</h2>Beta 0.6A · Shared care pilot</header><aside>Fictional data only. Shared care pilot; not approved for actual care.</aside><main><section id="login"><form id="loginform"><h2>Account sign-in</h2><input name="email" type="email" placeholder="Email" required><input name="password" type="password" placeholder="Password" required><button>Sign in</button></form></section><p id="status" role="status"></p><button id="logout" hidden>Sign out</button></main><main id="shared" hidden></main><div id="app" hidden><nav id="nav"></nav><main id="view"></main></div><script type="module">
-import {initializeApp,deleteApp} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js';
-import {getAuth,signInWithEmailAndPassword,onAuthStateChanged,signOut,setPersistence,browserSessionPersistence,inMemoryPersistence,createUserWithEmailAndPassword,sendPasswordResetEmail} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js';
-import {getFirestore,doc,runTransaction,getDoc,getDocs,collection,serverTimestamp,addDoc,onSnapshot,getDocFromServer,setDoc} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
-const app=initializeApp({apiKey:'AIzaSyBSNyzaTgEsE4sBdOQ8RJdRQQWWQhbR7lM',authDomain:'val-care-beta.firebaseapp.com',projectId:'val-care-beta',storageBucket:'val-care-beta.firebasestorage.app',messagingSenderId:'1076782930539',appId:'1:1076782930539:web:613477de25cb7a11f46f2e'}),auth=getAuth(app),db=getFirestore(app),ref=doc(db,'beta','logbook');
+import {initializeApp,deleteApp} from 'https://www.gstatic.com/firebasejs/13.5.0/firebase-app.js';
+import {getAuth,signInWithEmailAndPassword,onAuthStateChanged,signOut,setPersistence,browserSessionPersistence,inMemoryPersistence,createUserWithEmailAndPassword,sendPasswordResetEmail,connectAuthEmulator} from 'https://www.gstatic.com/firebasejs/13.5.0/firebase-auth.js';
+import {getFirestore,doc,runTransaction,getDocs,collection,serverTimestamp,addDoc,onSnapshot,getDocFromServer,connectFirestoreEmulator} from 'https://www.gstatic.com/firebasejs/13.5.0/firebase-firestore.js';
+const localTest = location.hostname === "127.0.0.1" && new URLSearchParams(location.search).has("emulator");
+const app=initializeApp(localTest ? {projectId:"demo-val-care-beta", apiKey:"demo-key"} : {apiKey:'AIzaSyBSNyzaTgEsE4sBdOQ8RJdRQQWWQhbR7lM',authDomain:'val-care-beta.firebaseapp.com',projectId:'val-care-beta',storageBucket:'val-care-beta.firebasestorage.app',messagingSenderId:'1076782930539',appId:'1:1076782930539:web:613477de25cb7a11f46f2e'}),auth=getAuth(app),db=getFirestore(app),ref=doc(db,'beta','logbook');
+if (localTest) {
+  connectAuthEmulator(auth, 'http://127.0.0.1:9099');
+  connectFirestoreEmulator(db, '127.0.0.1', 8080);
+}
 const $=id=>document.getElementById(id),E=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),status=s=>$('status').textContent=s;
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/London',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),now=()=>new Date().toLocaleTimeString('en-GB',{timeZone:'Europe/London',hour:'2-digit',minute:'2-digit'}),uk=d=>/^\d{4}-\d{2}-\d{2}$/.test(d||'')?d.split('-').reverse().join('/'):d||'';
 const cats=['Personal care','Food & drink','Toileting','Health & wellbeing','Mobility','Sleep','Activities & visits','Concerns & incidents','Notes & handover','Historical information'],tasks={'Personal care':['Washed','Dressed','Oral care','Hearing aids'],'Food & drink':['Breakfast','Lunch','Evening meal','Snack','Drink offered'],'Toileting':['Toilet supported','Continence care'],'Health & wellbeing':['Comfort checked','Wellbeing checked'],'Mobility':['Walking supported','Transfer supported','Freezing observed'],'Sleep':['Settled for bed','Night waking'],'Activities & visits':['Activity','Family visit']};
@@ -22,7 +27,7 @@ const ownerUid='KXf54fJkK7OIdUtRZUFQY1RmHQo1';
 let userBusy=false;
 async function loadUsers(){const panel=$('usersPanel');if(!panel)return;try{const snap=await getDocs(collection(db,'users'));if(panel!==$('usersPanel'))return;panel.innerHTML=`<h2>User management</h2><p>Account setup pilot. Shared care pilot access follows assigned role.</p><article><b>Owner administrator (your account)</b> · Active · Protected</article>${snap.docs.filter(d=>d.id!==ownerUid).map(d=>{const u=d.data();return `<article><b>${E(u.name)}</b><p>${E(u.email)} · ${E(u.role)} · ${u.active?'Active':'Suspended'}</p><button data-uid="${E(d.id)}" data-active="${!u.active}" class=toggleUser>${u.active?'Suspend':'Reinstate'}</button></article>`}).join('')}<h3>Add test account</h3><form id=newUser><label>Name<input name=name required maxlength=100></label><label>Email<input name=email type=email required></label><label>Role<select name=role>${opt(roles,'Carer')}</select></label><button>Create account and send password setup email</button></form><p id=userStatus role=status></p>`;panel.querySelectorAll('.toggleUser').forEach(b=>b.onclick=()=>toggleUser(b.dataset.uid,b.dataset.active==='true'));$('newUser').onsubmit=createAccount}catch(e){panel.textContent='Unable to load users: '+e.message}}
 async function toggleUser(uid,active){if(userBusy||uid===ownerUid||auth.currentUser?.uid!==ownerUid||!confirm(active?'Reinstate this account?':'Suspend this account?'))return;userBusy=true;try{await runTransaction(db,async tx=>{const r=doc(db,'users',uid),s=await tx.get(r);if(!s.exists())throw Error('Profile missing');tx.update(r,{active,updatedAt:serverTimestamp(),updatedBy:ownerUid})});await loadUsers()}catch(e){status('User update failed: '+e.message)}finally{userBusy=false}}
-async function createAccount(e){e.preventDefault();if(userBusy||auth.currentUser?.uid!==ownerUid)return;const f=e.target,v=Object.fromEntries(new FormData(f));if(!roles.includes(v.role)||!v.name.trim()||!confirm('Create this test account?'))return;userBusy=true;let secondary,created;try{secondary=initializeApp(app.options,'account-'+crypto.randomUUID());const a=getAuth(secondary);await setPersistence(a,inMemoryPersistence);const password=crypto.randomUUID()+crypto.randomUUID();created=await createUserWithEmailAndPassword(a,v.email,password);const uid=created.user.uid;await runTransaction(db,async tx=>{const r=doc(db,'users',uid),s=await tx.get(r);if(s.exists())throw Error('Profile already exists');tx.set(r,{name:v.name.trim(),email:v.email,role:v.role,active:true,createdAt:serverTimestamp(),createdBy:ownerUid})});await sendPasswordResetEmail(a,v.email);await loadUsers();status('Account created; password setup email requested. Shared care access follows assigned role.')}catch(err){status((created?'Account may exist; check Firebase Authentication before retrying. ':'Account creation failed. ')+err.message)}finally{if(secondary){try{await signOut(getAuth(secondary));await deleteApp(secondary)}catch{}}userBusy=false}}
+async function createAccount(e){e.preventDefault();if(userBusy||auth.currentUser?.uid!==ownerUid)return;const f=e.target,v=Object.fromEntries(new FormData(f));if(!roles.includes(v.role)||!v.name.trim()||!confirm('Create this test account?'))return;userBusy=true;let secondary,created;try{secondary=initializeApp(app.options,'account-'+crypto.randomUUID());const a=getAuth(secondary);if(localTest)connectAuthEmulator(a,'http://127.0.0.1:9099');await setPersistence(a,inMemoryPersistence);const password=crypto.randomUUID()+crypto.randomUUID();created=await createUserWithEmailAndPassword(a,v.email,password);const uid=created.user.uid;await runTransaction(db,async tx=>{const r=doc(db,'users',uid),s=await tx.get(r);if(s.exists())throw Error('Profile already exists');tx.set(r,{name:v.name.trim(),email:v.email,role:v.role,active:true,createdAt:serverTimestamp(),createdBy:ownerUid})});await sendPasswordResetEmail(a,v.email);await loadUsers();status('Account created; password setup email requested. Shared care access follows assigned role.')}catch(err){status((created?'Account may exist; check Firebase Authentication before retrying. ':'Account creation failed. ')+err.message)}finally{if(secondary){try{await signOut(getAuth(secondary));await deleteApp(secondary)}catch{}}userBusy=false}}
 
 
 const categories=['Personal care','Food & drink','Toileting','Health & wellbeing','Mobility','Sleep','Activities & visits','Concerns & handover'];
@@ -30,8 +35,92 @@ let stopShared=()=>{}, sharedEpoch=0;
 function closeShared(){sharedEpoch++;stopShared();stopShared=()=>{};$('shared').hidden=true;$('shared').replaceChildren();}
 function openShared(user,role){closeShared();const epoch=sharedEpoch, panel=$('shared'), writable=role!=='Family', supervisor=['Administrator','Care Manager'].includes(role);panel.hidden=false;panel.innerHTML=`<section><h2>Shared care records — fictional pilot</h2><p>Signed in as ${E(role)}. Separate from legacy records and MAR.</p><p id=sharedStatus>Waiting for server…</p><div id=sharedForm></div><div id=sharedList></div></section>`;const live=()=>epoch===sharedEpoch&&auth.currentUser?.uid===user.uid;let entries=[];
 function form(kind='entry',target=null){if(!writable||!live())return;const x=target||{};$('sharedForm').innerHTML=`<form id=sharedEdit><h3>${E(kind)}</h3><label>Date<input name=date type=date required value="${E(x.date||today())}"></label><label>Time<input name=time type=time required value="${E(x.time||now())}"></label><label>Category<select name=category>${opt(categories,x.category||categories[0])}</select></label><label>Notes<textarea name=notes maxlength=4000 required>${E(x.notes||'')}</textarea></label><label>Fluid (ml; food & drink only)<input name=fluid type=number min=0 max=5000 step=1 value="${E(x.fluid||0)}"></label>${kind==='entry'?'':'<label>Reason<textarea name=reason required maxlength=1000></textarea></label>'}<button>Save ${E(kind)}</button> <button type=button id=sharedCancel>Cancel</button></form>`;$('sharedCancel').onclick=()=>form();$('sharedEdit').onsubmit=async e=>{e.preventDefault();if(!live())return;const f=e.target,v=Object.fromEntries(new FormData(f));if(!v.notes.trim()||(kind!=='entry'&&!v.reason.trim()))return;const b=f.querySelector('button');b.disabled=true;try{await addDoc(collection(db,'sharedCare'),{kind,target:target?.id||'',actor:user.uid,createdAt:serverTimestamp(),date:v.date,time:v.time,category:v.category,notes:v.notes.trim(),reason:v.reason?.trim()||'',fluid:v.category==='Food & drink'?Number(v.fluid):0});if(live()){ $('sharedStatus').textContent='Saved to server';form();}}catch(err){if(live())$('sharedStatus').textContent='Save failed: '+err.code;}finally{b.disabled=false;}};}
-stopShared=onSnapshot(collection(db,'sharedCare'),{includeMetadataChanges:true},snap=>{if(!live())return;if(snap.metadata.fromCache){$('sharedList').replaceChildren();$('sharedForm').replaceChildren();$('sharedStatus').textContent='Waiting for server confirmation';return;}entries=snap.docs.map(d=>({...d.data(),id:d.id})).sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0)||(b.createdAt?.nanoseconds||0)-(a.createdAt?.nanoseconds||0)||b.id.localeCompare(a.id));$('sharedStatus').textContent='Server connected';if(writable&&!$('sharedEdit'))form();const list=$('sharedList');list.innerHTML=entries.filter(x=>x.kind==='entry').map(x=>{const history=entries.filter(y=>y.target===x.id);const latest=history[0]||x;return `<article><b>${E(latest.category)} · ${E(latest.date)} ${E(latest.time)}</b><p>${E(latest.notes)} · ${E(latest.fluid)} ml</p><p>${latest.kind==='void'?'VOID — ':''}Original author UID: ${E(x.actor)}</p>${writable&&(supervisor||x.actor===user.uid)?`<button data-id="${E(x.id)}" data-kind=correction>Correct</button> <button data-id="${E(x.id)}" data-kind=void>Void</button>`:''}<details><summary>Immutable history (${history.length+1})</summary>${[x,...history.slice().reverse()].map(y=>`<p>${E(y.kind)} · ${E(y.createdAt?.toDate().toLocaleString('en-GB')||'Pending')} · ${E(y.actor)}<br>${E(y.date)} ${E(y.time)} · ${E(y.category)} · ${E(y.notes)} · ${E(y.fluid)} ml<br>${E(y.reason)}</p>`).join('')}</details></article>`}).join('')||'<p>No shared entries yet.</p>';list.querySelectorAll('button').forEach(b=>b.onclick=()=>{const original=entries.find(x=>x.id===b.dataset.id),latest=entries.find(x=>x.target===original.id)||original;form(b.dataset.kind,{...latest,id:original.id});});},err=>{if(live()){ $('sharedForm').replaceChildren();$('sharedList').replaceChildren();$('sharedStatus').textContent='Access unavailable: '+err.code;}});
+stopShared=onSnapshot(collection(db,'sharedCare'),{includeMetadataChanges:true},snap=>{if(!live())return;if(snap.metadata.fromCache){$('sharedList').replaceChildren();$('sharedForm').replaceChildren();$('sharedStatus').textContent='Waiting for server confirmation';return;}entries=snap.docs.filter(d=>!d.metadata.hasPendingWrites).map(d=>({...d.data(),id:d.id})).sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0)||(b.createdAt?.nanoseconds||0)-(a.createdAt?.nanoseconds||0)||b.id.localeCompare(a.id));$('sharedStatus').textContent='Server connected';if(writable&&!$('sharedEdit'))form();const list=$('sharedList');list.innerHTML=entries.filter(x=>x.kind==='entry').map(x=>{const history=entries.filter(y=>y.target===x.id);const latest=history[0]||x;return `<article><b>${E(latest.category)} · ${E(latest.date)} ${E(latest.time)}</b><p>${E(latest.notes)} · ${E(latest.fluid)} ml</p><p>${latest.kind==='void'?'VOID — ':''}Original author UID: ${E(x.actor)}</p>${writable&&(supervisor||x.actor===user.uid)?`<button data-id="${E(x.id)}" data-kind=correction>Correct</button> <button data-id="${E(x.id)}" data-kind=void>Void</button>`:''}<details><summary>Immutable history (${history.length+1})</summary>${[x,...history.slice().reverse()].map(y=>`<p>${E(y.kind)} · ${E(y.createdAt?.toDate().toLocaleString('en-GB')||'Pending')} · ${E(y.actor)}<br>${E(y.date)} ${E(y.time)} · ${E(y.category)} · ${E(y.notes)} · ${E(y.fluid)} ml<br>${E(y.reason)}</p>`).join('')}</details></article>`}).join('')||'<p>No shared entries yet.</p>';list.querySelectorAll('button').forEach(b=>b.onclick=()=>{const original=entries.find(x=>x.id===b.dataset.id),latest=entries.find(x=>x.target===original.id)||original;form(b.dataset.kind,{...latest,id:original.id});});},err=>{if(live()){ $('sharedForm').replaceChildren();$('sharedList').replaceChildren();$('sharedStatus').textContent='Access unavailable: '+err.code;}});
 }
 
-await setPersistence(auth,browserSessionPersistence);$('loginform').onsubmit=async e=>{e.preventDefault();try{await signInWithEmailAndPassword(auth,e.target.email.value,e.target.password.value);e.target.reset()}catch(err){status('Sign-in failed: '+err.message)}};$('logout').onclick=()=>signOut(auth);let stopProfile=()=>{};onAuthStateChanged(auth,async user=>{stopProfile();closeShared();stopProfile=()=>{};data=null;$('view').innerHTML='';$('app').hidden=true;$('login').hidden=!!user;$('logout').hidden=!user;if(!user){status('Sign in to access the fictional beta.');return}try{if(user.uid!==ownerUid){const profileRef=doc(db,'users',user.uid);let generation=0;const panel=document.createElement('section');panel.id='securityProbe';$('status').after(panel);const test=async()=>{const g=++generation;panel.textContent='Checking server permissions…';const results=await Promise.allSettled([getDocFromServer(doc(db,'pilotAccess','test')),getDocFromServer(ref)]);if(auth.currentUser?.uid!==user.uid||g!==generation)return;panel.textContent=results.map((r,i)=>(i?'Care log read: ':'Pilot read: ')+(r.status==='fulfilled'?'ALLOWED':r.reason?.code==='permission-denied'?'DENIED':'ERROR: '+r.reason?.code)).join(' | ');};const btn=document.createElement('button');btn.textContent='Check server permissions';btn.onclick=test;panel.before(btn);const writeBtn=document.createElement('button');writeBtn.textContent='Test write protection';panel.before(writeBtn);const writeResult=document.createElement('p');panel.after(writeResult);writeBtn.onclick=async()=>{writeBtn.disabled=true;writeResult.textContent='Checking isolated pilot write…';try{await setDoc(doc(db,'pilotAccess','writeProbe-'+user.uid),{fictional:true,probe:true});writeResult.textContent='Pilot write: ALLOWED — unexpected security failure';}catch(err){writeResult.textContent=err.code==='permission-denied'?'Pilot write: DENIED — expected':'Pilot write: ERROR — '+err.code;}finally{writeBtn.disabled=false;}};stopProfile=()=>{generation++;unsubscribe();panel.remove();btn.remove();writeBtn.remove();writeResult.remove();};const unsubscribe=onSnapshot(profileRef,{includeMetadataChanges:true},snap=>{if(auth.currentUser?.uid!==user.uid)return;if(snap.metadata.fromCache){closeShared();status('Waiting for server confirmation');return;} if(snap.exists()&&snap.data().active===true&&roles.includes(snap.data().role)){openShared(user,snap.data().role);}else closeShared();status(snap.exists()&&snap.data().active===true?'Active account: '+snap.data().role:'Account suspended or not authorised.');test();},err=>{closeShared();status('Profile verification failed: '+err.code);test();});return;}await runTransaction(db,async tx=>{const p=doc(db,'pilotAccess','test');const snap=await tx.get(p);if(!snap.exists())tx.set(p,{message:'Fictional access test'});});let snap=await getDoc(ref);if(!snap.exists())throw Error('Existing beta records not found. No data created.');if(auth.currentUser?.uid!==user.uid)return;data=snap.data();if(!Array.isArray(data.records)||!Array.isArray(data.meds)||!Array.isArray(data.audit)||!Number.isInteger(data.revision))throw Error('Unexpected database format');day=today();go('Overview');$('app').hidden=false;openShared(user,'Administrator');status('Connected to Firebase. Fictional records only.')}catch(err){data=null;status('Database access failed: '+err.message)}});
+try {
+  await setPersistence(auth, browserSessionPersistence);
+} catch {
+  await setPersistence(auth, inMemoryPersistence);
+}
+
+$('loginform').onsubmit = async event => {
+  event.preventDefault();
+  const form = event.target;
+  const button = form.querySelector('button');
+  button.disabled = true;
+  try {
+    await signInWithEmailAndPassword(auth, form.email.value, form.password.value);
+    form.reset();
+  } catch (error) {
+    status(error.code === 'auth/network-request-failed'
+      ? 'Could not reach Firebase. Check your connection and try again.'
+      : 'Sign-in failed. Check your email and password and try again.');
+  } finally {
+    button.disabled = false;
+  }
+};
+$('logout').onclick = () => signOut(auth).catch(() => status('Sign-out failed. Please try again.'));
+
+let stopProfile = () => {};
+let authEpoch = 0;
+onAuthStateChanged(auth, async user => {
+  const epoch = ++authEpoch;
+  const current = () => epoch === authEpoch && auth.currentUser?.uid === user?.uid;
+  stopProfile();
+  closeShared();
+  stopProfile = () => {};
+  data = null;
+  filters = {date:'', who:'', type:''};
+  $('view').replaceChildren();
+  $('app').hidden = true;
+  $('login').hidden = !!user;
+  $('logout').hidden = !user;
+  if (!user) {
+    status('Sign in to access the fictional beta.');
+    return;
+  }
+
+  status('Checking access with Firebase…');
+  if (user.uid !== ownerUid) {
+    let sharedRole;
+    stopProfile = onSnapshot(doc(db, 'users', user.uid), {includeMetadataChanges:true}, snapshot => {
+      if (!current()) return;
+      const profile = snapshot.data();
+      const role = !snapshot.metadata.fromCache && profile?.active === true && roles.includes(profile.role)
+        ? profile.role : undefined;
+      if (role !== sharedRole) {
+        sharedRole = role;
+        if (role) openShared(user, role);
+        else closeShared();
+      }
+      status(snapshot.metadata.fromCache ? 'Waiting for server confirmation'
+        : role ? 'Active account: ' + role : 'Account suspended or not authorised.');
+    }, error => {
+      if (!current()) return;
+      closeShared();
+      status('Profile verification failed: ' + error.code);
+    });
+    return;
+  }
+
+  openShared(user, 'Administrator');
+  try {
+    const snapshot = await getDocFromServer(ref);
+    if (!current()) return;
+    if (!snapshot.exists()) throw Error('Existing beta records not found.');
+    const logbook = snapshot.data();
+    if (!Array.isArray(logbook.records) || !Array.isArray(logbook.meds)
+      || !Array.isArray(logbook.audit) || !Number.isInteger(logbook.revision)) {
+      throw Error('Unexpected database format');
+    }
+    data = logbook;
+    day = today();
+    go('Overview');
+    $('app').hidden = false;
+    status('Connected to Firebase. Fictional records only.');
+  } catch (error) {
+    if (current()) status('Legacy logbook unavailable: ' + (error.code || error.message));
+  }
+});
 </script></html>

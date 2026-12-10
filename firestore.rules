@@ -1,0 +1,71 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function owner() {
+      return request.auth != null && request.auth.uid == 'KXf54fJkK7OIdUtRZUFQY1RmHQo1';
+    }
+
+    function role() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+
+    function activeMember() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.active == true
+        && role() in ['Administrator', 'Care Manager', 'Carer', 'Family'];
+    }
+
+    function writer() {
+      return owner() || (activeMember() && role() in ['Administrator', 'Care Manager', 'Carer']);
+    }
+
+    function supervisor() {
+      return owner() || (activeMember() && role() in ['Administrator', 'Care Manager']);
+    }
+
+    match /beta/logbook {
+      allow read, create, update: if owner();
+    }
+
+    match /users/{uid} {
+      allow read: if owner() || (request.auth != null && request.auth.uid == uid);
+      allow create, update: if owner();
+    }
+
+    match /pilotAccess/{id} {
+      allow get: if owner() || activeMember();
+      allow list, create, update: if owner();
+    }
+
+    match /sharedCare/{id} {
+      function validEntry(entry) {
+        return entry.keys().hasAll(['kind','target','actor','createdAt','date','time','category','notes','reason','fluid'])
+          && entry.keys().hasOnly(['kind','target','actor','createdAt','date','time','category','notes','reason','fluid'])
+          && entry.actor == request.auth.uid && entry.createdAt == request.time
+          && entry.date is string && entry.date.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+          && entry.time is string && entry.time.matches('([01][0-9]|2[0-3]):[0-5][0-9]')
+          && entry.category in ['Personal care','Food & drink','Toileting','Health & wellbeing','Mobility','Sleep','Activities & visits','Concerns & handover']
+          && entry.notes is string && entry.notes.matches('[\\s\\S]*\\S[\\s\\S]*') && entry.notes.size() <= 4000
+          && entry.reason is string && entry.reason.size() <= 1000
+          && entry.fluid is int && entry.fluid >= 0 && entry.fluid <= 5000
+          && (entry.category == 'Food & drink' || entry.fluid == 0);
+      }
+
+      function validChange(entry) {
+        return entry.kind in ['correction', 'void']
+          && entry.target is string && entry.target.matches('[A-Za-z0-9]{20}')
+          && entry.reason.matches('[\\s\\S]*\\S[\\s\\S]*')
+          && exists(/databases/$(database)/documents/sharedCare/$(entry.target))
+          && get(/databases/$(database)/documents/sharedCare/$(entry.target)).data.kind == 'entry'
+          && (supervisor() || get(/databases/$(database)/documents/sharedCare/$(entry.target)).data.actor == request.auth.uid);
+      }
+
+      allow read: if owner() || activeMember();
+      allow create: if writer() && validEntry(request.resource.data) && (
+        (request.resource.data.kind == 'entry' && request.resource.data.target == '' && request.resource.data.reason == '')
+        || validChange(request.resource.data)
+      );
+    }
+  }
+}

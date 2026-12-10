@@ -1,0 +1,116 @@
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
+import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
+
+const owner = 'KXf54fJkK7OIdUtRZUFQY1RmHQo1';
+let env;
+
+before(async () => {
+  env = await initializeTestEnvironment({
+    projectId: 'demo-val-care-beta',
+    firestore: { rules: await readFile('firestore.rules', 'utf8') },
+  });
+  await env.withSecurityRulesDisabled(async ctx => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'beta/logbook'), { records: [], meds: [], audit: [], revision: 0 });
+    for (const [id, role, active] of [
+      ['carer', 'Carer', true], ['manager', 'Care Manager', true],
+      ['admin', 'Administrator', true], ['family', 'Family', true],
+      ['suspended', 'Carer', false],
+    ]) {
+      await setDoc(doc(db, 'users', id), { role, active });
+    }
+  });
+});
+
+after(async () => { await env?.cleanup(); });
+
+const dbFor = uid => (uid ? env.authenticatedContext(uid) : env.unauthenticatedContext()).firestore();
+const entry = (actor, changes = {}) => ({
+  actor, kind: 'entry', target: '', createdAt: serverTimestamp(), date: '2026-12-10',
+  time: '12:00', category: 'Food & drink', notes: 'Fictional person offered water', reason: '', fluid: 125,
+  ...changes,
+});
+const shared = db => collection(db, 'sharedCare');
+
+test('legacy logbook and user management stay owner-only', async () => {
+  await assertSucceeds(getDoc(doc(dbFor(owner), 'beta/logbook')));
+  await assertSucceeds(getDocs(collection(dbFor(owner), 'users')));
+  for (const uid of [undefined, 'carer', 'manager', 'admin', 'family', 'suspended', 'unknown']) {
+    await assertFails(getDoc(doc(dbFor(uid), 'beta/logbook')));
+    await assertFails(getDocs(collection(dbFor(uid), 'users')));
+  }
+  await assertSucceeds(getDoc(doc(dbFor('family'), 'users/family')));
+  await assertFails(updateDoc(doc(dbFor('family'), 'users/family'), { role: 'Administrator' }));
+});
+
+test('only active members read shared care and only writers add entries', async () => {
+  for (const uid of [owner, 'carer', 'manager', 'admin', 'family']) {
+    await assertSucceeds(getDocs(shared(dbFor(uid))));
+  }
+  for (const uid of [undefined, 'suspended', 'unknown']) {
+    await assertFails(getDocs(shared(dbFor(uid))));
+    await assertFails(addDoc(shared(dbFor(uid)), entry(uid ?? 'unknown')));
+  }
+  await assertFails(addDoc(shared(dbFor('family')), entry('family')));
+  for (const uid of [owner, 'carer', 'manager', 'admin']) {
+    await assertSucceeds(addDoc(shared(dbFor(uid)), entry(uid)));
+  }
+});
+
+test('shared care preserves history and limits who can correct or void', async () => {
+  const carer = dbFor('carer');
+  const original = await assertSucceeds(addDoc(shared(carer), entry('carer')));
+  const correction = { kind: 'correction', target: original.id, reason: 'Fictional volume corrected', fluid: 150 };
+  await assertFails(updateDoc(original, { fluid: 150 }));
+  await assertFails(deleteDoc(doc(dbFor(owner), original.path)));
+  await assertFails(addDoc(shared(carer), entry('manager')));
+  await assertFails(addDoc(shared(carer), entry('carer', { notes: '  ' })));
+  await assertFails(addDoc(shared(carer), entry('carer', { time: '29:99' })));
+  await assertSucceeds(addDoc(shared(carer), entry('carer', correction)));
+  await assertSucceeds(addDoc(shared(dbFor('manager')), entry('manager', { ...correction, kind: 'void' })));
+  const managerOriginal = await assertSucceeds(addDoc(shared(dbFor('manager')), entry('manager')));
+  await assertFails(addDoc(shared(carer), entry('carer', { ...correction, target: managerOriginal.id })));
+});
+
+test('browser signs in a fictional carer, saves a record, and clears it on sign-out', async () => {
+  const { chromium } = await import('playwright-core');
+  const email = 'fictional-carer@example.test';
+  const password = 'emulator-only-password';
+  const response = await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-key', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password, returnSecureToken: true }),
+  });
+  if (!response.ok) throw Error('Fictional account creation failed: ' + await response.text());
+  const { localId } = await response.json();
+  await env.withSecurityRulesDisabled(async ctx => {
+    await setDoc(doc(ctx.firestore(), 'users', localId), { role: 'Carer', active: true });
+  });
+
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_PATH || undefined,
+  });
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    page.setDefaultTimeout(12000);
+    page.on('pageerror', error => console.error(error));
+    await page.goto('http://127.0.0.1:5000/?emulator', { timeout: 15000 });
+    await page.getByText('Sign in to access the fictional beta.', { exact: true }).waitFor({ timeout: 15000 });
+    await page.locator('#loginform input[name=email]').fill(email);
+    await page.locator('#loginform input[name=password]').fill(password);
+    await page.locator('#loginform button').click();
+    await page.locator('#sharedEdit textarea[name=notes]').fill('Fictional browser test handover');
+    await page.getByRole('button', { name: 'Save entry', exact: true }).click();
+    await page.locator('#sharedList').getByText('Fictional browser test handover · 0 ml', { exact: true }).waitFor();
+    const saved = await getDocs(shared(dbFor(localId)));
+    assert.ok(saved.docs.some(document => document.data().notes === 'Fictional browser test handover'));
+    await page.locator('#logout').click();
+    await page.locator('#shared').waitFor({ state: 'hidden' });
+    await page.locator('#loginform').waitFor();
+  } finally {
+    await browser.close();
+  }
+});
