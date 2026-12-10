@@ -13,20 +13,24 @@ URL for manual emulator checks. The standard app URL uses the beta backend.
 ## GitHub → Firebase
 
 Pull requests and pushes to main run the emulator tests. The **Test and preview
-Firebase beta** workflow can also be dispatched from main. After passing tests,
+Firebase beta** workflow can also be dispatched from main. Before the first merge, applying the
+`deploy-beta-preview` label to the same-repository `care-beta-integration` pull
+request explicitly requests a preview. After passing tests,
 it deploys the tested HTML to the seven-day `github-beta` Hosting channel
 in `val-care-beta`.
 
 Before the first preview, confirm the backend contains only fictional test
 records and verify the preview host can sign in. Hosting preview channels
 use the configured Firebase backend. Configure the GitHub `beta-preview`
-environment, restrict its deployments to main and add these environment
+environment, and add these environment
 variables:
 
 - `FIREBASE_WIF_PROVIDER`: Google Cloud workload identity provider resource name.
 - `FIREBASE_HOSTING_SERVICE_ACCOUNT`: dedicated beta Hosting service account email.
 
-Allow federation only for this repository, main and the beta-preview environment.
+Allow federation only for this repository and the beta-preview environment,
+with either a manual main dispatch or the approved preview pull request.
+Configure GitHub environment deployment policies to admit the corresponding refs.
 Grant the service account Firebase Hosting deployment access on `val-care-beta`
 and grant the federated identity permission to impersonate that account.
 The workflow does not publish Firestore rules or deploy a live channel.

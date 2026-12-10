@@ -2,6 +2,7 @@ name: Test and preview Firebase beta
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
   push:
     branches: [main]
   workflow_dispatch:
@@ -9,9 +10,14 @@ on:
 permissions:
   contents: read
 
+env:
+  PREVIEW_REQUESTED: ${{ (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name == 'deploy-beta-preview' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'care-beta-integration') }}
+
 jobs:
   test:
     runs-on: ubuntu-latest
+    outputs:
+      preview_requested: ${{ steps.preview-request.outputs.requested }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -25,15 +31,17 @@ jobs:
       - run: npm ci
       - run: npx playwright-core install --with-deps chromium
       - run: npm test
+      - id: preview-request
+        run: printf 'requested=%s\n' "$PREVIEW_REQUESTED" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'workflow_dispatch'
+        if: env.PREVIEW_REQUESTED == 'true'
         with:
           name: tested-hosting
           path: hosting/
           if-no-files-found: error
 
   preview:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: needs.test.outputs.preview_requested == 'true'
     needs: test
     runs-on: ubuntu-latest
     environment: beta-preview
