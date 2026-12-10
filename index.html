@@ -64,8 +64,51 @@ $('logout').onclick = () => signOut(auth).catch(() => status('Sign-out failed. P
 
 let stopProfile = () => {};
 let authEpoch = 0;
+
+// Client-side inactivity protection. Background time counts toward expiry.
+let idleRole, idleDeadline=0, idleTimer, idleExpired=false;
+const idleWarning=document.createElement('section');
+idleWarning.hidden=true;
+idleWarning.setAttribute('role','alert');
+idleWarning.innerHTML='<p>Your session will end in less than one minute. Save any unfinished entries or stay signed in. Unsaved changes will be discarded on logout.</p><button type="button">Stay signed in</button>';
+$('status').after(idleWarning);
+const idleLimit=()=> (['Administrator','Care Manager'].includes(idleRole)?10:15)*60000;
+function stopIdle(){clearTimeout(idleTimer);idleRole=undefined;idleWarning.hidden=true;idleDeadline=0;}
+function checkIdle(){
+  clearTimeout(idleTimer);
+  if(!idleRole||idleExpired)return;
+  const remaining=idleDeadline-Date.now();
+  if(remaining<=0){
+    idleExpired=true;stopIdle();authEpoch++;stopProfile();closeShared();
+    data=null;$('view').replaceChildren();$('app').hidden=true;
+    status('Session expired. Signing out…');
+    signOut(auth).catch(()=>{status('Session locked. Sign-out failed; use Sign out to retry.');});
+    return;
+  }
+  idleWarning.hidden=remaining>60000;
+  idleTimer=setTimeout(checkIdle,remaining>60000?remaining-60000:remaining);
+}
+function startIdle(role){
+  if(idleExpired)return;
+  if(!idleRole)idleDeadline=Date.now()+(['Administrator','Care Manager'].includes(role)?10:15)*60000;
+  else if(idleRole!==role)idleDeadline=Math.min(idleDeadline,Date.now()+(['Administrator','Care Manager'].includes(role)?10:15)*60000);
+  idleRole=role;checkIdle();
+}
+function idleActivity(event){
+  if(!event.isTrusted||!idleRole||idleExpired)return;
+  if(Date.now()>=idleDeadline){checkIdle();return;}
+  if(!idleWarning.hidden && !idleWarning.contains(event.target))return;
+  idleDeadline=Date.now()+idleLimit();checkIdle();
+}
+for(const type of ['pointerdown','keydown','input','touchstart'])document.addEventListener(type,idleActivity,true);
+idleWarning.querySelector('button').onclick=idleActivity;
+document.addEventListener('visibilitychange',checkIdle);
+window.addEventListener('focus',checkIdle);
+
 onAuthStateChanged(auth, async user => {
   const epoch = ++authEpoch;
+  stopIdle();
+  if(!user)idleExpired=false;
   const current = () => epoch === authEpoch && auth.currentUser?.uid === user?.uid;
   stopProfile();
   closeShared();
@@ -81,6 +124,7 @@ onAuthStateChanged(auth, async user => {
     return;
   }
 
+  startIdle(user.uid===ownerUid?'Administrator':'Carer');
   status('Checking access with Firebase…');
   if (user.uid !== ownerUid) {
     let sharedRole;
@@ -91,7 +135,7 @@ onAuthStateChanged(auth, async user => {
         ? profile.role : undefined;
       if (role !== sharedRole) {
         sharedRole = role;
-        if (role) openShared(user, role);
+        if (role) { startIdle(role); if(!idleExpired)openShared(user, role); }
         else closeShared();
       }
       status(snapshot.metadata.fromCache ? 'Waiting for server confirmation'
