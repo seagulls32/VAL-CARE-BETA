@@ -68,3 +68,22 @@ jobs:
           service_account: ${{ vars.FIREBASE_HOSTING_SERVICE_ACCOUNT }}
           project_id: val-care-beta
       - run: npx --no-install firebase hosting:channel:deploy github-beta --project val-care-beta --expires 7d --non-interactive
+
+  verify-firebase-auth:
+    if: github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'care-beta-integration'
+    needs: test
+    runs-on: ubuntu-latest
+    environment: beta-preview
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Verify workload identity without deployment
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.FIREBASE_WIF_PROVIDER }}
+          service_account: ${{ vars.FIREBASE_HOSTING_SERVICE_ACCOUNT }}
+          project_id: val-care-beta
+          token_format: access_token
+          create_credentials_file: false
+          export_environment_variables: false
