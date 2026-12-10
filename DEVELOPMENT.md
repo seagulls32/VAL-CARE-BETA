@@ -1,0 +1,20 @@
+# Val Care Beta — development checklist
+
+Baseline: PR #1, commit `3b0e4f46873d6779efe8b8ab91896bd21a518232`. GitHub Actions run 48530634088 reported success. No live deployment authorized.
+
+- [x] Review existing PR and proposed Firebase rules, build and preview workflow.
+- [x] Confirm GitHub read/write access.
+- [x] Confirm existing CI run succeeded.
+- [ ] Expand browser coverage: family read-only, suspended account, owner legacy logbook and MAR, cross-device sync, mobile/tablet.
+- [ ] Verify suspension and role changes clear visible records, including offline and reconnect scenarios.
+- [ ] Review owner UID against actual Firebase owner privately; do not commit personal records or credentials.
+- [ ] Resolve account provisioning partial failures; assess trusted administrator-only provisioning and public sign-up restrictions.
+- [ ] Define correction/void conflict policy and test concurrent revisions.
+- [ ] Review deployed Firestore rules against proposed rules; verify beta backend contains fictional records only.
+- [ ] Verify beta preview environment, workload identity federation, least-privilege service account and authorized sign-in domain.
+- [ ] Run isolated Hosting preview and verify fictional record persistence; Hosting preview alone does not isolate the database.
+- [ ] Establish automatic tested beta deployment with appropriate environment gates and rollback.
+- [ ] Review public repository for sensitive data before real use.
+- [ ] Obtain explicit approval before merging to production or publishing live Hosting or database rules.
+
+Preserve existing design and functionality. All tests must use fictional records. Do not treat emulator success as proof of deployed security.
