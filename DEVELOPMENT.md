@@ -18,3 +18,9 @@ Baseline: PR #1, commit `3b0e4f46873d6779efe8b8ab91896bd21a518232`. GitHub Actio
 - [ ] Obtain explicit approval before merging to production or publishing live Hosting or database rules.
 
 Preserve existing design and functionality. All tests must use fictional records. Do not treat emulator success as proof of deployed security.
+
+## Inactivity and regression testing
+- [x] Add client inactivity logout (10 minutes privileged roles; 15 minutes other roles; one-minute warning).
+- [x] Verify same-account role downgrade and suspension in emulator rules tests (run 48537620397).
+- [ ] Verify browser inactivity warning, extension and logout after correcting simulated clock setup.
+- [ ] Test reload, background tab, privileged-role timeout and sign-out failure; assess server-side session enforcement.
