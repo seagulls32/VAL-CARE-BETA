@@ -107,7 +107,14 @@ test('browser signs in a fictional carer, saves a record, and clears it on sign-
     await page.locator('#sharedList').getByText('Fictional browser test handover · 0 ml', { exact: true }).waitFor();
     const saved = await getDocs(shared(dbFor(localId)));
     assert.ok(saved.docs.some(document => document.data().notes === 'Fictional browser test handover'));
-    await page.locator('#logout').click();
+    // Advance browser time without waiting fifteen real minutes.
+    await page.clock.install();
+    await page.clock.fastForward(14 * 60 * 1000 + 1000);
+    await page.getByRole('button', {name:'Stay signed in'}).waitFor();
+    await page.getByRole('button', {name:'Stay signed in'}).click();
+    await page.getByRole('button', {name:'Stay signed in'}).waitFor({state:'hidden'});
+    await page.clock.fastForward(15 * 60 * 1000 + 1000);
+
     await page.locator('#shared').waitFor({ state: 'hidden' });
     await page.locator('#loginform').waitFor();
   } finally {
