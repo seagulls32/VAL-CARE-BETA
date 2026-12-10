@@ -97,6 +97,7 @@ test('browser signs in a fictional carer, saves a record, and clears it on sign-
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     page.setDefaultTimeout(12000);
     page.on('pageerror', error => console.error(error));
+    await page.clock.install();
     await page.goto('http://127.0.0.1:5000/?emulator', { timeout: 15000 });
     await page.getByText('Sign in to access the fictional beta.', { exact: true }).waitFor({ timeout: 15000 });
     await page.locator('#loginform input[name=email]').fill(email);
@@ -108,7 +109,6 @@ test('browser signs in a fictional carer, saves a record, and clears it on sign-
     const saved = await getDocs(shared(dbFor(localId)));
     assert.ok(saved.docs.some(document => document.data().notes === 'Fictional browser test handover'));
     // Advance browser time without waiting fifteen real minutes.
-    await page.clock.install();
     await page.clock.fastForward(14 * 60 * 1000 + 1000);
     await page.getByRole('button', {name:'Stay signed in'}).waitFor();
     await page.getByRole('button', {name:'Stay signed in'}).click();
