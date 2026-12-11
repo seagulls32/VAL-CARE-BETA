@@ -33,3 +33,10 @@ User-reported fictional pilot tests on Chrome (administrator) and Samsung Intern
 
 ## Beta 0.7 regression — run 48823185081
 Five automated tests passed, zero failures; cloud authentication passed; preview skipped. Browser test explicitly exercised offline warning, inert shared and legacy panels, reconnect, saved fictional record, warning, extension and automatic carer logout. Administrator-specific browser timeout, reload, backend outage while network remains online, cross-device testing and secure provisioning remain outstanding. No live deployment.
+
+## Beta 0.8 functional priorities
+- [ ] Map sharedCare actor, kind and createdAt into consolidated audit view alongside legacy audit; test date, user and action filters individually and combined.
+- [ ] Display readable author names while retaining immutable actor IDs.
+- [ ] Distinct orange 0.8 home-screen icon and version label.
+- [ ] Regression tests before preview update.
+User confirmed fictional-only shared backend and successful 0.7 preview opening, automatic logout, persistence and bidirectional sync with 0.6A. Keep 0.6A unchanged; security review required before real data.
