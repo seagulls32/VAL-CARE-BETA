@@ -69,6 +69,11 @@ let authEpoch = 0;
 
 // Client-side inactivity protection. Background time counts toward expiry.
 let idleRole, idleDeadline=0, idleTimer, idleExpired=false;
+const idleKey=uid=>'val-care-idle:'+uid;
+function readIdle(uid){try{const raw=sessionStorage.getItem(idleKey(uid));return raw===null?null:Number(raw);}catch{return null;}}
+function persistIdle(){try{if(auth.currentUser)sessionStorage.setItem(idleKey(auth.currentUser.uid),String(idleDeadline));}catch{}}
+function clearIdle(uid){try{if(uid)sessionStorage.removeItem(idleKey(uid));}catch{}}
+let previousIdleUid;
 const idleWarning=document.createElement('section');
 idleWarning.hidden=true;
 idleWarning.setAttribute('role','alert');
@@ -81,7 +86,7 @@ function checkIdle(){
   if(!idleRole||idleExpired)return;
   const remaining=idleDeadline-Date.now();
   if(remaining<=0){
-    idleExpired=true;stopIdle();authEpoch++;stopProfile();closeShared();
+    idleExpired=true;persistIdle();stopIdle();authEpoch++;stopProfile();closeShared();
     data=null;$('view').replaceChildren();$('app').hidden=true;
     status('Session expired. Signing out…');
     signOut(auth).catch(()=>{status('Session locked. Sign-out failed; use Sign out to retry.');});
@@ -92,15 +97,15 @@ function checkIdle(){
 }
 function startIdle(role){
   if(idleExpired)return;
-  if(!idleRole)idleDeadline=Date.now()+(['Administrator','Care Manager'].includes(role)?10:15)*60000;
+  if(!idleRole){const stored=readIdle(auth.currentUser.uid);const limit=Date.now()+(['Administrator','Care Manager'].includes(role)?10:15)*60000;idleDeadline=stored===null?limit:Number.isFinite(stored)?Math.min(stored,limit):0;}
   else if(idleRole!==role)idleDeadline=Math.min(idleDeadline,Date.now()+(['Administrator','Care Manager'].includes(role)?10:15)*60000);
-  idleRole=role;checkIdle();
+  idleRole=role;persistIdle();checkIdle();
 }
 function idleActivity(event){
   if(!event.isTrusted||!idleRole||idleExpired)return;
   if(Date.now()>=idleDeadline){checkIdle();return;}
   if(!idleWarning.hidden && !idleWarning.contains(event.target))return;
-  idleDeadline=Date.now()+idleLimit();checkIdle();
+  idleDeadline=Date.now()+idleLimit();persistIdle();checkIdle();
 }
 for(const type of ['pointerdown','keydown','input','touchstart'])document.addEventListener(type,idleActivity,true);
 idleWarning.querySelector('button').onclick=idleActivity;
@@ -110,7 +115,8 @@ window.addEventListener('focus',checkIdle);
 onAuthStateChanged(auth, async user => {
   const epoch = ++authEpoch;
   stopIdle();
-  if(!user)idleExpired=false;
+  if(!user){clearIdle(previousIdleUid);idleExpired=false;}
+  previousIdleUid=user?.uid;
   const current = () => epoch === authEpoch && auth.currentUser?.uid === user?.uid;
   stopProfile();
   closeShared();
@@ -127,6 +133,7 @@ onAuthStateChanged(auth, async user => {
   }
 
   startIdle(user.uid===ownerUid?'Administrator':'Carer');
+  if(idleExpired)return;
   status('Checking access with Firebase…');
   if (user.uid !== ownerUid) {
     let sharedRole;
