@@ -78,6 +78,25 @@ jobs:
       contents: read
       id-token: write
     steps:
+      - name: Check non-secret identity claims
+        env:
+          WIF_PROVIDER: ${{ vars.FIREBASE_WIF_PROVIDER }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os, urllib.request, urllib.parse, json, base64
+          audience = 'https://iam.googleapis.com/' + os.environ['WIF_PROVIDER']
+          url = os.environ['ACTIONS_ID_TOKEN_REQUEST_URL'] + '&audience=' + urllib.parse.quote(audience, safe='')
+          req = urllib.request.Request(url, headers={'Authorization': 'Bearer ' + os.environ['ACTIONS_ID_TOKEN_REQUEST_TOKEN']})
+          with urllib.request.urlopen(req) as response:
+              token = json.load(response)['value']
+          payload = token.split('.')[1]
+          claims = json.loads(base64.urlsafe_b64decode(payload + '=' * (-len(payload) % 4)))
+          for key in ('repository', 'repository_id', 'sub', 'environment', 'event_name', 'ref'):
+              print(key + ': ' + json.dumps(claims.get(key)))
+          print('Expected repository ID matches:', claims.get('repository_id') == '1490368817')
+          print('Expected subject matches:', claims.get('sub') == 'repo:seagulls32/VAL-CARE-BETA:environment:beta-preview')
+          PY
       - name: Verify workload identity without deployment
         uses: google-github-actions/auth@v3
         with:
