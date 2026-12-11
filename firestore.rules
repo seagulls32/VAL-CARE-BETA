@@ -82,6 +82,28 @@ service cloud.firestore {
         && (request.resource.data.status == 'Given' || request.resource.data.notes.size() > 0);
     }
 
+    // Append-only MAR corrections; never replace the original outcome.
+    match /marCorrections/{id} {
+      allow read: if owner() || activeMember();
+      allow create: if supervisor()
+        && request.resource.data.keys().hasAll(['target','actor','createdAt','status','actual','notes','reason'])
+        && request.resource.data.keys().hasOnly(['target','actor','createdAt','status','actual','notes','reason'])
+        && request.resource.data.target is string
+        && request.resource.data.target.matches('[A-Za-z0-9]{20}')
+        && exists(/databases/$(database)/documents/marOutcomes/$(request.resource.data.target))
+        && request.resource.data.actor == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.status in ['Given','Refused','Omitted','Delayed','Not required']
+        && request.resource.data.actual is string
+        && request.resource.data.actual.matches('([01][0-9]|2[0-3]):[0-5][0-9]')
+        && request.resource.data.notes is string
+        && request.resource.data.notes.size() <= 4000
+        && (request.resource.data.status == 'Given' || request.resource.data.notes.size() > 0)
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() > 0
+        && request.resource.data.reason.size() <= 1000;
+    }
+
     match /sharedCare/{id} {
       function validEntry(entry) {
         return entry.keys().hasAll(['kind','target','actor','createdAt','date','time','category','notes','reason','fluid'])
