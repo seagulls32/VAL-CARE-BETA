@@ -47,6 +47,41 @@ service cloud.firestore {
       allow list, create, update: if owner();
     }
 
+    // Fictional shared MAR pilot: schedules managed by owner only.
+    match /marSchedules/{id} {
+      allow read: if owner() || activeMember();
+      allow create: if owner()
+        && request.resource.data.keys().hasOnly(['name','dose','date','due'])
+        && request.resource.data.keys().hasAll(['name','dose','date','due'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 200
+        && request.resource.data.dose is string
+        && request.resource.data.dose.size() > 0
+        && request.resource.data.dose.size() <= 200
+        && request.resource.data.date is string
+        && request.resource.data.date.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+        && request.resource.data.due is string
+        && request.resource.data.due.matches('([01][0-9]|2[0-3]):[0-5][0-9]');
+    }
+    // One immutable initial outcome per scheduled dose; corrections require
+    // a separate reviewed design before this pilot can be used in real care.
+    match /marOutcomes/{id} {
+      allow read: if owner() || activeMember();
+      allow create: if writer()
+        && exists(/databases/$(database)/documents/marSchedules/$(id))
+        && request.resource.data.keys().hasOnly(['actor','createdAt','status','actual','notes'])
+        && request.resource.data.keys().hasAll(['actor','createdAt','status','actual','notes'])
+        && request.resource.data.actor == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.status in ['Given','Refused','Omitted','Delayed','Not required']
+        && request.resource.data.actual is string
+        && request.resource.data.actual.matches('([01][0-9]|2[0-3]):[0-5][0-9]')
+        && request.resource.data.notes is string
+        && request.resource.data.notes.size() <= 4000
+        && (request.resource.data.status == 'Given' || request.resource.data.notes.size() > 0);
+    }
+
     match /sharedCare/{id} {
       function validEntry(entry) {
         return entry.keys().hasAll(['kind','target','actor','createdAt','date','time','category','notes','reason','fluid'])
