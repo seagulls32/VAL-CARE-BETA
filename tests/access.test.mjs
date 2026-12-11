@@ -129,3 +129,34 @@ test('browser saves fictional care, blocks offline controls, reconnects and expi
     await browser.close();
   }
 });
+
+test('administrator session warns at nine minutes and expires at ten', async () => {
+  const { chromium } = await import('playwright-core');
+  const email = 'fictional-admin@example.test', password = 'emulator-only-password';
+  const response = await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-key', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({email,password,returnSecureToken:true}),
+  });
+  assert.ok(response.ok);
+  const {localId}=await response.json();
+  await env.withSecurityRulesDisabled(async ctx=>{
+    await setDoc(doc(ctx.firestore(),'users',localId),{role:'Administrator',active:true});
+  });
+  const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined});
+  try {
+    const page=await browser.newPage();
+    page.setDefaultTimeout(15000);
+    await page.clock.install();
+    await page.goto('http://127.0.0.1:5000/?emulator');
+    await page.locator('#loginform input[name=email]').fill(email);
+    await page.locator('#loginform input[name=password]').fill(password);
+    await page.locator('#loginform button').click();
+    await page.locator('#sharedEdit').waitFor();
+    await page.locator('#sharedEdit textarea[name=notes]').click();
+    await page.clock.fastForward(9*60*1000+1000);
+    await page.getByRole('button',{name:'Stay signed in'}).waitFor();
+    await page.clock.fastForward(60*1000);
+    await page.locator('#loginform').waitFor();
+    await page.locator('#shared').waitFor({state:'hidden'});
+  } finally { await browser.close(); }
+});
