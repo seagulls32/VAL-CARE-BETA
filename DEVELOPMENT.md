@@ -24,3 +24,9 @@ Preserve existing design and functionality. All tests must use fictional records
 - [x] Verify same-account role downgrade and suspension in emulator rules tests (run 48537620397).
 - [ ] Verify browser inactivity warning, extension and logout after correcting simulated clock setup.
 - [ ] Test reload, background tab, privileged-role timeout and sign-out failure; assess server-side session enforcement.
+
+## Manual Beta 0.6A baseline — 11 December 2026
+User-reported fictional pilot tests on Chrome (administrator) and Samsung Internet (carer), same phone: sign-in, two-way live shared record sync, persistence after sign-out/sign-in, correction history and reconnect recovery passed. Screenshot confirms original 150 ml and corrected 200 ml with reason and timestamps. Inactivity logout not demonstrated. Offline shared forms disappeared for both roles; administrator retained legacy navigation and contradictory connected status. No offline write attempted. Cross-device testing remains outstanding.
+- [ ] Make offline status consistent and verify legacy administrator write protection.
+- [ ] Display readable author names without weakening audit identity; rename Immutable history to Audit history.
+- [x] Verify Google Cloud workload identity authentication (run 48677776613, rerun successful); hosting deployment and live rules remain unverified.
