@@ -160,3 +160,23 @@ test('administrator session warns at nine minutes and expires at ten', async () 
     await page.locator('#shared').waitFor({state:'hidden'});
   } finally { await browser.close(); }
 });
+
+test('MAR correction permissions and immutable original outcome', async () => {
+  const schedule = await assertSucceeds(addDoc(collection(dbFor(owner),'marSchedules'),{name:'Fictional test medication',dose:'Test dose',date:'2026-12-11',due:'12:00'}));
+  const initial = {actor:'carer',createdAt:serverTimestamp(),status:'Delayed',actual:'12:00',notes:'Fictional delay'};
+  const outcome = doc(dbFor('carer'),'marOutcomes',schedule.id);
+  await assertSucceeds(setDoc(outcome,initial));
+  await assertFails(setDoc(outcome,initial));
+  const correction = uid => ({target:schedule.id,actor:uid,createdAt:serverTimestamp(),status:'Given',actual:'12:30',notes:'Fictional follow-up',reason:'Delayed dose follow-up'});
+  for(const uid of ['carer','family','suspended','unknown']) {
+    await assertFails(addDoc(collection(dbFor(uid),'marCorrections'),correction(uid)));
+  }
+  await assertFails(addDoc(collection(dbFor('manager'),'marCorrections'),{...correction('manager'),reason:''}));
+  await assertFails(addDoc(collection(dbFor('manager'),'marCorrections'),correction('carer')));
+  const change = await assertSucceeds(addDoc(collection(dbFor('manager'),'marCorrections'),correction('manager')));
+  await assertFails(updateDoc(change,{status:'Omitted'}));
+  await assertFails(deleteDoc(doc(dbFor(owner),change.path)));
+  assert.equal((await getDoc(outcome)).data().status,'Delayed');
+  assert.equal((await getDoc(doc(dbFor('family'),change.path))).data().status,'Given');
+  await assertFails(getDoc(doc(dbFor('suspended'),change.path)));
+});
