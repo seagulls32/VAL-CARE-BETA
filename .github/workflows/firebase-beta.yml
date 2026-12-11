@@ -15,7 +15,7 @@ env:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     outputs:
       preview_requested: ${{ steps.preview-request.outputs.requested }}
     steps:
