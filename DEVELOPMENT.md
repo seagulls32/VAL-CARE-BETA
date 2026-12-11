@@ -40,3 +40,10 @@ Five automated tests passed, zero failures; cloud authentication passed; preview
 - [ ] Distinct orange 0.8 home-screen icon and version label.
 - [ ] Regression tests before preview update.
 User confirmed fictional-only shared backend and successful 0.7 preview opening, automatic logout, persistence and bidirectional sync with 0.6A. Keep 0.6A unchanged; security review required before real data.
+
+
+## Beta 0.8 acceptance — 11 December 2026
+User confirmed readable names, hydration 825 → 1025 → 975 → 825 ml, care count 4 → 5 → 5 → 4, live cross-account updates and audit filters/history. Fictional data only. Existing automated suite and preview deployment passed.
+
+## Beta 0.9
+Active account count from server, excluding suspended and invalid-role profiles, including protected owner once. Outstanding: role permission regression including displayNames, care screen consistency, MAR permissions and shared design, backup/recovery, final orange icon. No production deployment or real care data until security and functional signoff.
