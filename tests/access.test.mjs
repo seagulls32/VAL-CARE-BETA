@@ -75,7 +75,7 @@ test('shared care preserves history and limits who can correct or void', async (
   await assertFails(addDoc(shared(carer), entry('carer', { ...correction, target: managerOriginal.id })));
 });
 
-test('browser signs in a fictional carer, saves a record, and clears it on sign-out', async () => {
+test('browser saves fictional care, blocks offline controls, reconnects and expires inactive session', async () => {
   const { chromium } = await import('playwright-core');
   const email = 'fictional-carer@example.test';
   const password = 'emulator-only-password';
@@ -108,6 +108,14 @@ test('browser signs in a fictional carer, saves a record, and clears it on sign-
     await page.locator('#sharedList').getByText('Fictional browser test handover · 0 ml', { exact: true }).waitFor();
     const saved = await getDocs(shared(dbFor(localId)));
     assert.ok(saved.docs.some(document => document.data().notes === 'Fictional browser test handover'));
+    await page.context().setOffline(true);
+    await page.locator('#connectionWarning').waitFor({state:'visible'});
+    assert.equal(await page.locator('#shared').evaluate(el=>el.inert), true);
+    assert.equal(await page.locator('#app').evaluate(el=>el.inert), true);
+    await page.context().setOffline(false);
+    await page.locator('#connectionWarning').waitFor({state:'hidden'});
+    await page.locator('#sharedList').getByText('Fictional browser test handover · 0 ml', {exact:true}).waitFor();
+    await page.locator('#sharedEdit textarea[name=notes]').click();
     // Advance browser time without waiting fifteen real minutes.
     await page.clock.fastForward(14 * 60 * 1000 + 1000);
     await page.getByRole('button', {name:'Stay signed in'}).waitFor();
