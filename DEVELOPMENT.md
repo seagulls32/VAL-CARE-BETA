@@ -22,7 +22,7 @@ Preserve existing design and functionality. All tests must use fictional records
 ## Inactivity and regression testing
 - [x] Add client inactivity logout (10 minutes privileged roles; 15 minutes other roles; one-minute warning).
 - [x] Verify same-account role downgrade and suspension in emulator rules tests (run 48537620397).
-- [ ] Verify browser inactivity warning, extension and logout after correcting simulated clock setup.
+- [x] Verify carer browser inactivity warning, extension and logout (run 48823185081).
 - [ ] Test reload, background tab, privileged-role timeout and sign-out failure; assess server-side session enforcement.
 
 ## Manual Beta 0.6A baseline — 11 December 2026
@@ -30,3 +30,6 @@ User-reported fictional pilot tests on Chrome (administrator) and Samsung Intern
 - [ ] Make offline status consistent and verify legacy administrator write protection.
 - [ ] Display readable author names without weakening audit identity; rename Immutable history to Audit history.
 - [x] Verify Google Cloud workload identity authentication (run 48677776613, rerun successful); hosting deployment and live rules remain unverified.
+
+## Beta 0.7 regression — run 48823185081
+Five automated tests passed, zero failures; cloud authentication passed; preview skipped. Browser test explicitly exercised offline warning, inert shared and legacy panels, reconnect, saved fictional record, warning, extension and automatic carer logout. Administrator-specific browser timeout, reload, backend outage while network remains online, cross-device testing and secure provisioning remain outstanding. No live deployment.
