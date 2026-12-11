@@ -95,7 +95,7 @@ jobs:
           for key in ('repository', 'repository_id', 'sub', 'environment', 'event_name', 'ref'):
               print(key + ': ' + json.dumps(claims.get(key)))
           print('Expected repository ID matches:', claims.get('repository_id') == '1490368817')
-          print('Expected subject matches:', claims.get('sub') == 'repo:seagulls32/VAL-CARE-BETA:environment:beta-preview')
+          print('Expected subject matches:', claims.get('sub') == 'repo:seagulls32@362462608/VAL-CARE-BETA@1490368817:environment:beta-preview')
           PY
       - name: Verify workload identity without deployment
         uses: google-github-actions/auth@v3
