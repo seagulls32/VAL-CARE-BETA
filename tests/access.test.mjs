@@ -407,3 +407,35 @@ test('four role browser access to fictional shared care records',async()=>{
   }
  }finally{await browser.close();}
 });
+
+test('isolated fictional care database backup and restoration round trip',async()=>{
+ const {randomBytes}=await import('node:crypto');
+ const {encryptBackup,decryptBackup}=await import('../scripts/backup-crypto.mjs');
+ const isolated=await initializeTestEnvironment({projectId:'demo-val-care-restore',firestore:{rules:await readFile('firestore.rules','utf8')}});
+ try{
+  const key=randomBytes(32);
+  const rows=await env.withSecurityRulesDisabled(async ctx=>{
+   const db=ctx.firestore(),ref=doc(db,'sharedCare','fictional-restore-source');
+   await setDoc(ref,entry('carer',{notes:'Fictional restoration sample'}));
+   const snap=await getDoc(ref),data=snap.data();
+   return [{id:snap.id,data:{...data,createdAt:{seconds:data.createdAt.seconds,nanoseconds:data.createdAt.nanoseconds}}}];
+  });
+  const recovered=decryptBackup(encryptBackup({version:1,rows},key),key);
+  const {Timestamp}=await import('firebase/firestore');
+  await isolated.withSecurityRulesDisabled(async ctx=>{
+   const db=ctx.firestore();
+   assert.equal((await getDocs(collection(db,'sharedCare'))).size,0);
+   for(const row of recovered.rows){
+    const {createdAt,...data}=row.data;
+    await setDoc(doc(db,'sharedCare',row.id),{...data,createdAt:new Timestamp(createdAt.seconds,createdAt.nanoseconds)});
+   }
+   const restored=await getDoc(doc(db,'sharedCare',rows[0].id));
+   const data=restored.data();
+   assert.deepEqual({...data,createdAt:{seconds:data.createdAt.seconds,nanoseconds:data.createdAt.nanoseconds}},rows[0].data);
+   await setDoc(doc(db,'users','restore-family'),{role:'Family',active:true});
+  });
+  const family=isolated.authenticatedContext('restore-family').firestore();
+  await assertSucceeds(getDoc(doc(family,'sharedCare',rows[0].id)));
+  await assertFails(updateDoc(doc(family,'sharedCare',rows[0].id),{notes:'Unauthorised edit'}));
+ }finally{await isolated.clearFirestore();await isolated.cleanup();}
+});
