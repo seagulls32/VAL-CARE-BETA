@@ -186,3 +186,13 @@ No schedule or workflow changes are included. Before activation, update the publ
 backup information and privacy pages under separate approval. The draft pages here
 describe the new key handling. Keep the authentication-only workflow on main inactive
 for data access until an explicit decision to proceed.
+
+## Whole-app readiness review — 12 December 2026
+
+Use this list alongside the historical test notes above. Keep the clinical pilot fictional.
+
+1. **Medication.** Check that the list, outcome and correction show the same amended dose and instructions. Exercise scheduled and as-required medicines on Samsung Internet and tablet, including previous blocked submissions, a delayed dose followed up by a manager, a stopped prescription, concurrent attempts and reconnect. Verify original and amended history separately. Confirm compatibility with the intended prescriptions and obtain independent clinical review before use.
+2. **Daily care.** Repeat the accepted care count, fluid totals and audit filter scenarios across roles on the release candidate. Check midnight boundaries, offline warnings, correction and void history. Keep formal conflict policy parked pending an owner decision. Multiple revisions still affect displayed totals.
+3. **Access.** Verify trusted account creation, interrupted registration recovery, public sign-up restrictions, owner identity, suspension, role changes and server-enforced session expiry across devices. Check background locking and sign-out failure on physical devices. Default browser registration and client timeouts remain insufficient.
+4. **Recovery.** The owner confirmed phone decryption of the fixed 316-record sample. Separate local drills exercised emulator restoration and fictional care histories. Neither establishes complete production coverage. Inventory all collections and nested histories including missing parents, plan identity recovery, verify consistent reads on an isolated backend, test failure alerts, retention and recovery. Keep schedules off pending approval.
+5. **Release.** Check phone and tablet layouts, accessibility, icon and version, privacy pages, public repository contents, actual backend isolation, deployed permissions and rollback. Record test evidence against the exact candidate. Obtain explicit approval before any production change.

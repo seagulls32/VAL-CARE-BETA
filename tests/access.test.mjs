@@ -381,6 +381,11 @@ test('four role browser access to fictional shared care records',async()=>{
   const fixture={name:'Fictional legacy tablet',dose:'Test A',due:'08:30',date:'2030-01-02'};
   await setDoc(legacy,fixture);
   await setDoc(modern,{...fixture,name:'Fictional current tablet',instructions:'Test <b>label</b>'});
+  const revised=doc(collection(dbFor(owner),'marSchedules'));
+  await setDoc(revised,{...fixture,name:'Fictional revised tablet',dose:'Superseded test dose'});
+  await setDoc(doc(dbFor(owner),'marChanges',revised.id),amendment());
+  const original=doc(dbFor('carer'),'marOutcomes',revised.id);
+  await setDoc(original,{actor:'carer',createdAt:serverTimestamp(),status:'Delayed',actual:'08:31',notes:'Fictional delay'});
   for(const [i,role] of ['Administrator','Care Manager','Carer','Family'].entries()){
    const email='fictional-role-'+i+'@example.test',password='emulator-only-role-password';
    const response=await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-key',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password,returnSecureToken:true})});
@@ -402,6 +407,30 @@ test('four role browser access to fictional shared care records',async()=>{
     assert.equal(await rows.locator('aside b').count(),0);
     const oldRow=rows.locator('article').filter({hasText:fixture.name});
     await oldRow.waitFor();
+    const revisedRow=rows.locator('article').filter({hasText:'Fictional revised tablet'});
+    if(role==='Care Manager'){
+     const messages=[];
+     page.on('dialog',async dialog=>{messages.push(dialog.message());await dialog.accept();});
+     await revisedRow.locator('[data-correct]').click();
+     const form=page.locator('#marCorrection');
+     assert.match(await form.locator('h3').innerText(),/Fictional revised dose · 2030-01-02 at 08:30/);
+     assert.match(await form.locator('aside').innerText(),/Fictional instructions/);
+     await form.locator('select').selectOption('Given');
+     await form.locator('[name=actual]').fill('08:45');
+     await form.locator('[name=notes]').fill('Fictional follow-up');
+     await form.locator('[name=reason]').fill('   ');
+     await form.locator('button').click();
+     assert.match(messages[0],/reason for the correction/);
+     await form.locator('[name=reason]').fill('Fictional delay resolved');
+     await form.locator('button').click();
+     assert.match(messages[1],/Given at 08:45.*Fictional revised dose.*08:30/);
+     await revisedRow.locator('p').first().filter({hasText:'Fictional follow-up'}).waitFor();
+     assert.equal((await getDoc(original)).data().status,'Delayed');
+    }
+    if(role==='Family'){
+     assert.match(await revisedRow.textContent(),/Fictional follow-up/);
+     assert.match(await revisedRow.textContent(),/Fictional delay/);
+    }
     if(role==='Carer'){
      page.on('dialog',dialog=>dialog.accept());
      await oldRow.locator('[data-dose]').click();
