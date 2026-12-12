@@ -48,3 +48,5 @@ test('prescription changes are separate and checked in administration transactio
 test('group discontinuation uses bounded batches and reports partial completion',()=>{assert.ok(html.includes('targets.slice(offset,offset+9)'));assert.ok(html.includes('Incomplete discontinuation:'));assert.ok(!html.includes('targets.length>9'));});
 
 test('repeat amendments archive previous details and compare server revision',()=>{assert.ok(html.includes('tx.set(archive,prior.data())'));assert.ok(html.includes('!revised.data().createdAt.isEqual(change.createdAt)'));});
+
+test('bulk amendments preview matching future doses and report partial completion',()=>{assert.ok(html.includes('targets.slice(offset,offset+3)'));assert.ok(html.includes('Incomplete bulk amendment:'));assert.ok(html.includes('data-bulk-change'));assert.ok(html.includes('Review dates:'));});
