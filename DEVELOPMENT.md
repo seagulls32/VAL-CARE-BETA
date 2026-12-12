@@ -196,3 +196,14 @@ Use this list alongside the historical test notes above. Keep the clinical pilot
 3. **Access.** Verify trusted account creation, interrupted registration recovery, public sign-up restrictions, owner identity, suspension, role changes and server-enforced session expiry across devices. Check background locking and sign-out failure on physical devices. Default browser registration and client timeouts remain insufficient.
 4. **Recovery.** The owner confirmed phone decryption of the fixed 316-record sample. Separate local drills exercised emulator restoration and fictional care histories. Neither establishes complete production coverage. Inventory all collections and nested histories including missing parents, plan identity recovery, verify consistent reads on an isolated backend, test failure alerts, retention and recovery. Keep schedules off pending approval.
 5. **Release.** Check phone and tablet layouts, accessibility, icon and version, privacy pages, public repository contents, actual backend isolation, deployed permissions and rollback. Record test evidence against the exact candidate. Obtain explicit approval before any production change.
+
+## Browser rehearsal — shared care and medicines
+
+Use fictional accounts and fictional prescriptions in an isolated environment. Record the browser, device, role, commit and result. The date on the daily overview controls the handover. “Review MAR for this date” opens the matching medication date. As-required (PRN) history spans dates. Handovers are a view of shared entries, with no shift sign-off or change to permissions.
+
+- Carer on phone — enter an observation, record a drink, correct its volume and check that only the revised value contributes to the total. Void the entry and check that it disappears from the handover while the audit retains it. Check a second date and return. Confirm that dismissing the draft prompt preserves typed notes.
+- Incoming carer on tablet — open the same day and check that the notes, times, author and last drink match. Review observations, concerns and other care. Review medication separately, including history on the previous day for a shift spanning midnight.
+- Medication — check revised instructions and actual times. Review delayed follow-up, refusal, discontinued and unrecorded doses. Check that an incomplete PRN event history blocks the record button. Rehearse two devices, loss of connection, reloading and returning from the background. Keep a record of any blocked submission using fictional details.
+- Family — verify read-only access and no stale records following sign-out or suspension. Supervisor — verify the original, reason and correction remain visible.
+
+A handover lists only the selected day's shared records. It cannot establish that all care was recorded. The last drink reflects a positive recorded fluid volume. The browser uses UK time. Automatic backup work remains parked.

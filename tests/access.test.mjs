@@ -376,10 +376,16 @@ test('four role browser access to fictional shared care records',async()=>{
  const {chromium}=await import('playwright-core');
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined});
  try{
+  await prnSetup('gap',{name:'Fictional incomplete PRN'});
+  await env.withSecurityRulesDisabled(async ctx=>setDoc(doc(ctx.firestore(),'prnGuards','gap'),
+    {count:1,event:'AAAAAAAAAAAAAAAAAAAA',lastAt:new Date()}));
+  await prnSetup('rehearsal',{name:'Fictional rehearsal PRN'});
   const legacy=doc(collection(dbFor(owner),'marSchedules'));
   const modern=doc(collection(dbFor(owner),'marSchedules'));
   const fixture={name:'Fictional legacy tablet',dose:'Test A',due:'08:30',date:'2030-01-02'};
   await setDoc(legacy,fixture);
+  const stopped=await addDoc(collection(dbFor(owner),'marSchedules'),{...fixture,name:'Fictional discontinued'});
+  await setDoc(doc(dbFor(owner),'marDiscontinuations',stopped.id),{actor:owner,createdAt:serverTimestamp(),reason:'Fictional stop'});
   await setDoc(modern,{...fixture,name:'Fictional current tablet',instructions:'Test <b>label</b>'});
   const revised=doc(collection(dbFor(owner),'marSchedules'));
   await setDoc(revised,{...fixture,name:'Fictional revised tablet',dose:'Superseded test dose'});
@@ -401,10 +407,43 @@ test('four role browser access to fictional shared care records',async()=>{
     await page.locator('#loginform input[name=password]').fill(password);
     await page.locator('#loginform button').click();
     await page.getByText('Signed in as '+role+'. Separate from legacy records and MAR.',{exact:true}).waitFor();
-    await page.locator('#marDate').fill(fixture.date);
+    const prn=page.locator('article').filter({hasText:'Fictional rehearsal PRN'});
+    await prn.waitFor();
+    const gap=page.locator('article').filter({hasText:'Fictional incomplete PRN'});
+    await gap.getByText(/history incomplete/).waitFor();
+    assert.equal(await gap.locator('button').count(),0);
+    if(role==='Carer'){
+     const accept=dialog=>dialog.accept(dialog.type()==='prompt'?'Fictional reason':undefined);
+     page.on('dialog',accept);
+     await prn.getByRole('button',{name:'Record PRN administration'}).click();
+     await prn.getByText(/Last recorded .UK./).waitFor();
+     page.off('dialog',accept);
+     await page.locator('#addShift').click();
+     const note=page.locator('#sharedEdit');
+     assert.equal(await note.locator('select').inputValue(),'Concerns & handover');
+     await note.locator('textarea').fill('Fictional night handover <b>review</b>');
+     await note.locator('button').first().click();
+     await page.locator('#shiftNotes summary').click();
+     await page.locator('#shiftNotes').getByText(/Fictional night handover/).waitFor();
+     assert.match(await page.locator('#shiftNotes').textContent(),/Fictional night handover <b>review<.b>/);
+    }
+    if(role==='Family'){
+     assert.equal(await page.locator('#addShift').count(),0);
+     assert.equal(await prn.locator('button').count(),0);
+     assert.match(await prn.textContent(),/Fictional reason/);
+     assert.match(await page.locator('#shiftNotes').textContent(),/Fictional night handover <b>review<.b>/);
+     const originalDate=await page.locator('#sharedDate').inputValue();
+     await page.locator('#sharedDate').fill(fixture.date);
+     assert.doesNotMatch(await page.locator('#shiftNotes').textContent(),/Fictional night handover/);
+     await page.locator('#jumpMar').click();
+     assert.equal(await page.locator('#marDate').inputValue(),fixture.date);
+     await page.locator('#sharedDate').fill(originalDate);
+    }else await page.locator('#marDate').fill(fixture.date);
     const rows=page.locator('#marRows');
     await rows.getByText('Instructions: Test <b>label</b>',{exact:true}).waitFor();
     assert.equal(await rows.locator('aside b').count(),0);
+    assert.match(await page.locator('#doseSummary').textContent(),/Discontinued: 1/);
+    assert.equal(await rows.locator('article').filter({hasText:'Fictional discontinued'}).locator('[data-dose]').count(),0);
     const oldRow=rows.locator('article').filter({hasText:fixture.name});
     await oldRow.waitFor();
     const revisedRow=rows.locator('article').filter({hasText:'Fictional revised tablet'});
@@ -645,9 +684,79 @@ test('family browser displays multiple revision warning and full fictional audit
   await page.getByText('Signed in as Family. Separate from legacy records and MAR.',{exact:true}).waitFor();
   const article=page.locator('#sharedList article').filter({hasText:tag});
   await article.getByText('Multiple revisions — review required.',{exact:true}).waitFor();
+  const shift=page.locator('#shiftNotes');
+  assert.match(await shift.textContent(),/Multiple revisions/);
+  assert.ok((await shift.textContent()).includes(tag+' B'));
+  assert.ok(!(await shift.textContent()).includes(tag+' A'));
   await article.getByText('Audit history (3)',{exact:true}).click();
   for(const notes of [tag,tag+' A',tag+' B'])await article.locator('details p').filter({hasText:notes}).first().waitFor();
   assert.equal(await article.locator('details p').count(),3);
+  const care=shared(dbFor('carer'));
+  const drinkDate='2031-02-17';
+  const drink=await addDoc(care,entry('carer',{date:drinkDate,notes:'Fictional tea'}));
+  await addDoc(care,entry('carer',{date:drinkDate,kind:'correction',target:drink.id,reason:'Measured again',fluid:90,notes:'Corrected tea'}));
+  await page.locator('#sharedDate').fill(drinkDate);
+  await shift.locator('summary').click();
+  await shift.getByText('90 ml at 12:00',{exact:true}).waitFor();
+  assert.equal(await page.locator('#sharedSummary .metric').first().textContent(),'90 ml');
+  await addDoc(care,entry('carer',{date:drinkDate,kind:'void',target:drink.id,reason:'Duplicate',notes:'Removed tea'}));
+  await shift.getByText('No volume recorded.',{exact:true}).waitFor();
+  assert.doesNotMatch(await shift.textContent(),/tea/);
+  assert.equal(await page.locator('#sharedSummary .metric').first().textContent(),'0 ml');
+  await page.locator('#sharedDate').fill(date);
   assert.equal(await article.locator('button').count(),0);
+ }finally{await browser.close();}
+});
+
+test('phone and tablet handover preserves drafts and shows a saved observation on the selected date',async()=>{
+ const {chromium}=await import('playwright-core');
+ const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined});
+ try{
+  const email='fictional-shift@example.test',password='emulator-only-shift';
+  const result=await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-key',{
+   method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password,returnSecureToken:true})});
+  assert.ok(result.ok);
+  const {localId}=await result.json();
+  await env.withSecurityRulesDisabled(async ctx=>setDoc(doc(ctx.firestore(),'users',localId),{role:'Carer',active:true}));
+  const page=await browser.newPage({viewport:{width:360,height:800},hasTouch:true});
+  page.setDefaultTimeout(12000);
+  await page.goto('http://127.0.0.1:5000/?emulator');
+  await page.locator('#loginform input[name=email]').fill(email);
+  await page.locator('#loginform input[name=password]').fill(password);
+  await page.locator('#loginform button').click();
+  const form=page.locator('#sharedEdit'),note=form.locator('[name=notes]');
+  await form.locator('select').selectOption({label:'Health & wellbeing'});
+  await note.fill('Fictional evening observation');
+  await page.locator('#sharedDate').fill('2031-01-09');
+  page.once('dialog',d=>d.dismiss());
+  await page.locator('#addShift').tap();
+  assert.equal(await note.inputValue(),'Fictional evening observation');
+  await form.locator('[name=date]').fill('2031-01-09');
+  await form.locator('[name=time]').fill('21:15');
+  await form.locator('[name=fluid]').fill('100');
+  const alerts=[];
+  page.once('dialog',async d=>{alerts.push(d.message());await d.accept();});
+  await form.locator('button').first().tap();
+  assert.match(alerts[0],/Food & drink/);
+  assert.equal(await note.inputValue(),'Fictional evening observation');
+  await form.locator('[name=fluid]').fill('0');
+  await form.locator('button').first().tap();
+  const shift=page.locator('#shiftNotes');
+  await shift.locator('summary').tap();
+  await shift.getByText(/Fictional evening observation/).waitFor();
+  for(const width of [360,768]){
+   await page.setViewportSize({width,height:800});
+   assert.ok(await page.locator('#sharedSummary').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  }
+  await page.locator('#addShift').tap();
+  assert.equal(await form.locator('[name=date]').inputValue(),'2031-01-09');
+  await note.fill('Fictional morning visit requested');
+  await form.locator('button').first().tap();
+  await shift.getByText(/Fictional morning visit requested/).waitFor();
+  await page.reload();
+  await page.locator('#sharedDate').fill('2031-01-09');
+  await shift.locator('summary').tap();
+  await shift.getByText(/Fictional morning visit requested/).waitFor();
+  assert.match(await shift.innerText(),/21:15/);
  }finally{await browser.close();}
 });
