@@ -203,3 +203,20 @@ test('aborted recurring schedule transaction leaves no partial records', async()
  assert.equal((await getDoc(first)).exists(),false);
  assert.equal((await getDoc(second)).exists(),false);
 });
+
+test('recurring schedule can be retried after a cancelled transaction', async()=>{
+ const db=dbFor(owner);
+ const refs=[doc(collection(db,'marSchedules')),doc(collection(db,'marSchedules'))];
+ const save=cancel=>runTransaction(db,async tx=>{
+  for(let i=0;i<refs.length;i++)tx.set(refs[i],{name:'Fictional retry test',dose:'Test dose',date:'2026-12-'+(26+i),due:'09:00'});
+  if(cancel)throw Error('Simulated cancellation');
+ });
+ await assert.rejects(save(true),/Simulated cancellation/);
+ for(const ref of refs)assert.equal((await getDoc(ref)).exists(),false);
+ await save(false);
+ for(let i=0;i<refs.length;i++){
+  const snap=await getDoc(refs[i]);
+  assert.equal(snap.exists(),true);
+  assert.equal(snap.data().date,'2026-12-'+(26+i));
+ }
+});
