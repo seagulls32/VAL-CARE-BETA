@@ -530,8 +530,17 @@ test('privileged browser sessions expire after ten minutes and hide care records
     await page.getByRole('button',{name:'Stay signed in'}).waitFor();
     await page.getByRole('button',{name:'Stay signed in'}).click();
     await page.getByRole('button',{name:'Stay signed in'}).waitFor({state:'hidden'});
-    await page.clock.fastForward(601000);
+    // Simulate a background tab whose timers have not run while wall time advances.
+    const background=await context.newPage();
+    await background.goto('about:blank');
+    await background.bringToFront();
+    const expiry=await page.evaluate(uid=>Number(sessionStorage.getItem('val-care-idle:'+uid)),localId);
+    await page.clock.setSystemTime(expiry+1000);
+    await page.bringToFront();
+    // Explicit lifecycle event also covers headless browsers without native visibility transitions.
+    await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
     await page.locator('#loginform').waitFor({state:'visible'});
+    await background.close();
     await page.locator('#sharedEdit').waitFor({state:'detached'});
    }finally{await context.close();}
   }
