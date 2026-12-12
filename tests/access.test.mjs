@@ -2,7 +2,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
-import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
+import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, serverTimestamp, setDoc, updateDoc, runTransaction } from 'firebase/firestore';
 
 const owner = 'KXf54fJkK7OIdUtRZUFQY1RmHQo1';
 let env;
@@ -179,4 +179,27 @@ test('MAR correction permissions and immutable original outcome', async () => {
   assert.equal((await getDoc(outcome)).data().status,'Delayed');
   assert.equal((await getDoc(doc(dbFor('family'),change.path))).data().status,'Given');
   await assertFails(getDoc(doc(dbFor('suspended'),change.path)));
+});
+
+test('recurring fictional doses retain independent outcomes', async () => {
+ const db=dbFor(owner);
+ const first=doc(collection(db,'marSchedules')), second=doc(collection(db,'marSchedules'));
+ await runTransaction(db,async tx=>{
+  tx.set(first,{name:'Fictional recurring test',dose:'Test dose',date:'2026-12-20',due:'09:00'});
+  tx.set(second,{name:'Fictional recurring test',dose:'Test dose',date:'2026-12-21',due:'09:00'});
+ });
+ const carer=dbFor('carer');
+ await setDoc(doc(carer,'marOutcomes',first.id),{actor:'carer',createdAt:serverTimestamp(),status:'Given',actual:'09:00',notes:''});
+ assert.equal((await getDoc(doc(carer,'marOutcomes',first.id))).data().status,'Given');
+ assert.equal((await getDoc(doc(carer,'marOutcomes',second.id))).exists(),false);
+});
+test('aborted recurring schedule transaction leaves no partial records', async()=>{
+ const db=dbFor(owner), first=doc(collection(db,'marSchedules')), second=doc(collection(db,'marSchedules'));
+ await assert.rejects(runTransaction(db,async tx=>{
+  tx.set(first,{name:'Fictional aborted batch',dose:'Test dose',date:'2026-12-22',due:'09:00'});
+  tx.set(second,{name:'Fictional aborted batch',dose:'Test dose',date:'2026-12-23',due:'09:00'});
+  throw Error('Simulated cancellation');
+ }),/Simulated cancellation/);
+ assert.equal((await getDoc(first)).exists(),false);
+ assert.equal((await getDoc(second)).exists(),false);
 });
