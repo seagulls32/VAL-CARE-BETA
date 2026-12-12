@@ -512,6 +512,7 @@ test('privileged browser sessions expire after ten minutes and hide care records
    try{
     const page=await context.newPage();
     page.setDefaultTimeout(15000);
+    await page.clock.install();
     await page.goto('http://127.0.0.1:5000/?emulator');
     await page.locator('#loginform input[name=email]').fill(email);
     await page.locator('#loginform input[name=password]').fill(password);
@@ -519,7 +520,6 @@ test('privileged browser sessions expire after ten minutes and hide care records
     await page.getByText('Signed in as '+role+'. Separate from legacy records and MAR.',{exact:true}).waitFor();
     const remaining=await page.evaluate(uid=>Number(sessionStorage.getItem('val-care-idle:'+uid))-Date.now(),localId);
     assert.ok(remaining>590000&&remaining<=600000);
-    await page.clock.install();
     await page.clock.fastForward(remaining-30000);
     await page.getByRole('button',{name:'Stay signed in'}).waitFor();
     await page.getByRole('button',{name:'Stay signed in'}).click();
