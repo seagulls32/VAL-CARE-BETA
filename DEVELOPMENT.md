@@ -93,3 +93,11 @@ Verified cumulative emulator workflow 79 (48959164823), commit 3b39b798759bf7bc6
 - [ ] Explicit approval before any merge or deployment.
 
 Status: development candidate only. No real care records or clinical use. Automated emulator success does not establish production readiness.
+
+## Session security review — workflows 82 and 83
+- [x] Privileged session deadline preserved on reload (workflow 82, run 48960386740).
+- [x] Privileged background resume expiry with simulated wall time and lifecycle event (workflow 83, run 48961227394).
+- [ ] Physical device background acceptance and failed sign-out regression.
+- [ ] Server-side session enforcement: current Firestore rules check identity, role and active membership but not inactivity. Browser locking alone is insufficient. Design trusted session issuance, renewal and revocation with server time; cover owner and every protected collection, concurrent devices, expiry, offline reconnect and role changes. Test expired-session reads and writes directly against emulator rules before release. Do not introduce a client-writable expiry as a security boundary.
+- [ ] Failed sign-out test submission blocked; retain as release gate pending isolated unit testing.
+No production merge or deployment authorized.
