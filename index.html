@@ -170,7 +170,7 @@ $('loginform').onsubmit = async event => {
     button.disabled = false;
   }
 };
-$('logout').onclick = () => signOut(auth).catch(() => status('Sign-out failed. Please try again.'));
+$('logout').onclick = () => lockAndSignOut();
 
 let stopProfile = () => {};
 let authEpoch = 0;
@@ -194,14 +194,21 @@ function checkIdle(){
   if(!idleRole||idleExpired)return;
   const remaining=idleDeadline-Date.now();
   if(remaining<=0){
-    idleExpired=true;persistIdle();stopIdle();authEpoch++;stopProfile();closeShared();
-    data=null;$('view').replaceChildren();$('app').hidden=true;
-    status('Session expired. Signing out…');
-    signOut(auth).catch(()=>{status('Session locked. Sign-out failed; use Sign out to retry.');});
+    lockAndSignOut();
     return;
   }
   idleWarning.hidden=remaining>60000;
   idleTimer=setTimeout(checkIdle,remaining>60000?remaining-60000:remaining);
+}
+let signOutPending=false;
+async function lockAndSignOut(){
+  if(signOutPending)return;
+  signOutPending=true;
+  idleExpired=true;idleDeadline=0;persistIdle();stopIdle();authEpoch++;stopProfile();closeShared();
+  data=null;$('view').replaceChildren();$('app').hidden=true;
+  status('Session locked. Signing out…');
+  try{await signOut(auth);}catch{status('Session locked. Sign-out failed; use Sign out to retry.');}
+  finally{signOutPending=false;}
 }
 function startIdle(role){
   if(idleExpired)return;
@@ -219,6 +226,7 @@ for(const type of ['pointerdown','keydown','input','touchstart'])document.addEve
 idleWarning.querySelector('button').onclick=idleActivity;
 document.addEventListener('visibilitychange',checkIdle);
 window.addEventListener('focus',checkIdle);
+window.addEventListener('pageshow',checkIdle);
 
 onAuthStateChanged(auth, async user => {
   const epoch = ++authEpoch;
