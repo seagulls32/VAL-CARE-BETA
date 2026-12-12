@@ -376,6 +376,11 @@ test('four role browser access to fictional shared care records',async()=>{
  const {chromium}=await import('playwright-core');
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined});
  try{
+  const legacy=doc(collection(dbFor(owner),'marSchedules'));
+  const modern=doc(collection(dbFor(owner),'marSchedules'));
+  const fixture={name:'Fictional legacy tablet',dose:'Test A',due:'08:30',date:'2030-01-02'};
+  await setDoc(legacy,fixture);
+  await setDoc(modern,{...fixture,name:'Fictional current tablet',instructions:'Test <b>label</b>'});
   for(const [i,role] of ['Administrator','Care Manager','Carer','Family'].entries()){
    const email='fictional-role-'+i+'@example.test',password='emulator-only-role-password';
    const response=await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-key',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password,returnSecureToken:true})});
@@ -391,6 +396,27 @@ test('four role browser access to fictional shared care records',async()=>{
     await page.locator('#loginform input[name=password]').fill(password);
     await page.locator('#loginform button').click();
     await page.getByText('Signed in as '+role+'. Separate from legacy records and MAR.',{exact:true}).waitFor();
+    await page.locator('#marDate').fill(fixture.date);
+    const rows=page.locator('#marRows');
+    await rows.getByText('Instructions: Test <b>label</b>',{exact:true}).waitFor();
+    assert.equal(await rows.locator('aside b').count(),0);
+    const oldRow=rows.locator('article').filter({hasText:fixture.name});
+    await oldRow.waitFor();
+    if(role==='Carer'){
+     page.on('dialog',dialog=>dialog.accept());
+     await oldRow.locator('[data-dose]').click();
+     await page.locator('#marOutcome select').selectOption('Refused');
+     await page.locator('#marOutcome textarea').fill('Fictional refusal');
+     await page.locator('#marOutcome button').click();
+     await oldRow.locator('details').waitFor({state:'attached'});
+     assert.equal(await oldRow.locator('[data-dose],[data-correct]').count(),0);
+     const recorded=await getDoc(doc(dbFor(owner),'marOutcomes',legacy.id));
+     assert.equal(recorded.data().actor,localId);
+     assert.equal(recorded.data().status,'Refused');
+    }
+    if(role==='Family'){
+     assert.match(await oldRow.textContent(),/Fictional refusal/);
+    }
     if(role==='Family'){
      await page.locator('#sharedList article').first().waitFor();
      assert.equal(await page.locator('#sharedEdit').count(),0);
