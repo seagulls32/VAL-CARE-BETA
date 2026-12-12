@@ -2,12 +2,12 @@ import {isDeepStrictEqual} from 'node:util';
 import {collections,collectSnapshot} from './backup-snapshot.mjs';
 
 const encode=path=>path.split('/').map(encodeURIComponent).join('/');
-export function reader(base,token){
+export function reader(base,token,request=fetch){
   return async({collection,readTime,pageToken})=>{
     const query=new URLSearchParams({pageSize:'300'});
     if(token!=='owner')query.set('readTime',readTime);
     if(pageToken)query.set('pageToken',pageToken);
-    const result=await fetch(base+'/'+encode(collection)+'?'+query,{
+    const result=await request(base+'/'+encode(collection)+'?'+query,{
       headers:{Authorization:'Bearer '+token},redirect:'error'
     });
     if(!result.ok)throw Error('Snapshot read failed');
