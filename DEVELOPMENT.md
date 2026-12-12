@@ -57,3 +57,6 @@ Active account count from server, excluding suspended and invalid-role profiles,
 - Verify record counts, document identifiers, timestamps, original outcomes and correction history, and reapply and test access rules before permitting access.
 - Record backup success, restore date, recovery duration and any missing records. Do not declare recovery tested until an actual fictional-data restore succeeds.
 - Additional role security test submission remains blocked; independent verification remains a release gate.
+
+### Approved alternative backup destination
+Owner approved existing personal Google Drive storage (200 GB plan) as preferred destination. This supersedes the proposed managed backup destination, pending technical and privacy review. Use a dedicated private folder, daily encrypted snapshots and 14-day retention. A trusted scheduled service must perform exports and uploads independently of browser sessions. Use narrowly scoped authorization, separate recovery keys, verified upload before pruning, and failure notification. Never put credentials, keys or care data in the public repository or workflow logs. Test with fictional data and isolated restoration before enabling real records. Google Drive storage capacity is confirmed; service authorization, execution costs and recovery remain unverified.
