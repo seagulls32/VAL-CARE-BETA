@@ -414,11 +414,12 @@ test('isolated fictional care database backup and restoration round trip',async(
  const isolated=await initializeTestEnvironment({projectId:'demo-val-care-restore',firestore:{rules:await readFile('firestore.rules','utf8')}});
  try{
   const key=randomBytes(32);
-  const rows=await env.withSecurityRulesDisabled(async ctx=>{
+  let rows;
+  await env.withSecurityRulesDisabled(async ctx=>{
    const db=ctx.firestore(),ref=doc(db,'sharedCare','fictional-restore-source');
    await setDoc(ref,entry('carer',{notes:'Fictional restoration sample'}));
    const snap=await getDoc(ref),data=snap.data();
-   return [{id:snap.id,data:{...data,createdAt:{seconds:data.createdAt.seconds,nanoseconds:data.createdAt.nanoseconds}}}];
+   rows=[{id:snap.id,data:{...data,createdAt:{seconds:data.createdAt.seconds,nanoseconds:data.createdAt.nanoseconds}}}];
   });
   const recovered=decryptBackup(encryptBackup({version:1,rows},key),key);
   const {Timestamp}=await import('firebase/firestore');
