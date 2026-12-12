@@ -380,6 +380,7 @@ test('four role browser access to fictional shared care records',async()=>{
   await env.withSecurityRulesDisabled(async ctx=>setDoc(doc(ctx.firestore(),'prnGuards','gap'),
     {count:1,event:'AAAAAAAAAAAAAAAAAAAA',lastAt:new Date()}));
   await prnSetup('rehearsal',{name:'Fictional rehearsal PRN'});
+  await assertFails(setDoc(doc(dbFor(owner),'prnPrescriptions','invalid-period'),{...prnFixture,intervalMinutes:240,periodMinutes:15}));
   const legacy=doc(collection(dbFor(owner),'marSchedules'));
   const modern=doc(collection(dbFor(owner),'marSchedules'));
   const fixture={name:'Fictional legacy tablet',dose:'Test A',due:'08:30',date:'2030-01-02'};
@@ -409,6 +410,7 @@ test('four role browser access to fictional shared care records',async()=>{
     await page.getByText('Signed in as '+role+'. Separate from legacy records and MAR.',{exact:true}).waitFor();
     const prn=page.locator('article').filter({hasText:'Fictional rehearsal PRN'});
     await prn.waitFor();
+    assert.match(await prn.textContent(),/1 hour between doses. Maximum 4 doses in any 24 hours/);
     const gap=page.locator('article').filter({hasText:'Fictional incomplete PRN'});
     await gap.getByText(/history incomplete/).waitFor();
     assert.equal(await gap.locator('button').count(),0);

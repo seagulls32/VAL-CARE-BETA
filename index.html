@@ -155,8 +155,58 @@ function openPrn(panel,user,role,live){
  const active=()=>live()&&!idleExpired&&navigator.onLine&&ready.every(Boolean)&&!busy;
  const owner=user.uid===ownerUid;
  async function save(fn){if(!active())return;busy=true;draw();try{await fn();}catch(err){if(live())alert('PRN not saved: '+err.message);}finally{busy=false;if(live())draw();}}
+ const duration=m=>m%60?m+' minute'+(m===1?'':'s'):m/60+' hour'+(m===60?'':'s');
+ const summary=p=>'Wait at least '+duration(p.intervalMinutes)+' between doses. Maximum '+p.maxDoses+(p.maxDoses===1?' dose':' doses')+' in any '+duration(p.periodMinutes)+'.';
+ const form=document.createElement('form');
+ form.hidden=true;
+ const timeField=(key,title)=>'<label>'+title+'<input required type="number" min="1" step="1" name="'+key+'"></label><select aria-label="'+title+' units" name="'+key+'Unit"><option value="60">Hours</option><option value="1">Minutes</option></select>';
+ form.innerHTML=`
+  <h4>Add a fictional prescription</h4>
+  <label>Medicine name<input name="medicine" required></label>
+  <label>Strength<input name="strength" required></label>
+  <label>How much per dose?<input name="amount" required></label>
+  <label>When is it needed?<textarea name="when" required></textarea></label>
+  <label>How should it be given?<textarea name="how" required></textarea></label>
+  ${timeField('gap','Minimum time between doses')}
+  <label>Maximum number of doses<input type="number" min="1" max="100" required name="maximum"></label>
+  ${timeField('window','Count doses over the last')}
+  <p>Count back from now. This time does not extend the gap between doses.</p>
+  <p role="status"></p>
+  <button>Review prescription</button> <button type="reset">Cancel</button>`;
+ const status=form.querySelector('[role=status]');
+ form.onreset=()=>{form.hidden=true;status.textContent='';};
+ function limits(){
+  const fields=new FormData(form);
+  const minutes=k=>Number(fields.get(k))*Number(fields.get(k+'Unit'));
+  return {intervalMinutes:minutes('gap'),periodMinutes:minutes('window'),maxDoses:Number(fields.get('maximum'))};
+ }
+ function problem(p){
+  if(p.periodMinutes<p.intervalMinutes)return 'The counting period is shorter than the gap. Check both times and units.';
+  if(p.periodMinutes>10080)return 'This pilot supports up to 7 days. Check the time and units.';
+  return '';
+ }
+ form.oninput=()=>{
+  const p=limits();
+  status.textContent=p.intervalMinutes&&p.periodMinutes?(problem(p)||(p.maxDoses?summary(p):'')):'';
+ };
+ form.onsubmit=e=>{
+  e.preventDefault();
+  if(!active())return;
+  const {intervalMinutes,periodMinutes,maxDoses}=limits();
+  const fields=new FormData(form);
+  const [name,strength,amount,when,how]=['medicine','strength','amount','when','how'].map(k=>fields.get(k).trim());
+  if(![name,strength,amount,when,how].every(Boolean)){status.textContent='Complete each field.';return;}
+  if(problem(limits())){status.textContent=problem(limits());return;}
+  const dose=strength+' · '+amount;
+  const instructions='When needed — '+when+'\nHow to give it — '+how;
+  if(!confirm([name,dose,instructions,summary(limits()),'Save this fictional prescription?'].join('\n')))return;
+  save(async()=>{const bytes=new TextEncoder().encode(name.toLowerCase());const hash=await crypto.subtle.digest('SHA-256',bytes);const id=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');await runTransaction(db,async tx=>{const p=doc(db,'prnPrescriptions',id);if((await tx.get(p)).exists())throw Error('Matching PRN already exists');tx.set(p,{name,dose,instructions,intervalMinutes,periodMinutes,maxDoses});});form.reset();});
+ };
+ let refresh=[];
+ const timer=setInterval(()=>{if(live())refresh.forEach(fn=>fn());},1000);
  function draw(){
   if(!live())return;
+  refresh=[];
   panel.innerHTML='<h3>PRN medication — fictional pilot only</h3><p>Fixed doses only. Check the prescription and all other medication records before administration. This pilot is not approved for real care.</p>';
   if(errors.length){medicationUnavailable(panel,'PRN',errors);return;}
   if(!ready.every(Boolean)){panel.append('Awaiting server confirmation');return;}
@@ -168,18 +218,42 @@ function openPrn(panel,user,role,live){
    const london=t=>t.toDate().toLocaleString('en-GB',{timeZone:'Europe/London'});
    const next=g?new Date(Math.max(g.lastAt.toMillis()+p.intervalMinutes*60000,recent.length>=p.maxDoses?recent[p.maxDoses-1].createdAt.toMillis()+p.periodMinutes*60000:0)):null;
    const article=document.createElement('article');
-   article.innerHTML='<b>'+E(p.name)+' · '+E(p.dose)+'</b><p>'+E(p.instructions)+'</p><p>Minimum interval: '+E(p.intervalMinutes)+' minutes. Maximum '+E(p.maxDoses)+' doses per '+E(p.periodMinutes)+' minutes.</p><p>'+ (stop?'Discontinued: '+E(stop.reason):!consistent?'Administration history incomplete. Refresh and review before recording.':next?'Last recorded (UK): '+E(london(g.lastAt))+'<br>Earliest time under pilot limits (UK): '+E(next.toLocaleString('en-GB',{timeZone:'Europe/London'})):'No administration recorded')+'</p>';
-   if(!stop&&consistent&&role!=='Family'){
-    const b=document.createElement('button');b.textContent='Record PRN administration';b.disabled=!active();article.append(b);
-    b.onclick=()=>{if(!active())return;const reason=prompt('Reason for administration and symptoms observed:')?.trim();if(!reason||reason.length>2000||!confirm('Record administration of '+p.name+' '+p.dose+' now?'))return;save(async()=>{const guard=doc(db,'prnGuards',p.id),event=doc(collection(db,'prnEvents'));await runTransaction(db,async tx=>{const [old,stopped]=await Promise.all([tx.get(guard),tx.get(doc(db,'prnStops',p.id))]);if(stopped.exists())throw Error('Prescription discontinued');const count=old.exists()?old.data().count+1:1;if(old.exists()&&Date.now()<old.data().lastAt.toMillis()+p.intervalMinutes*60000)throw Error('Minimum interval not reached');if(count>p.maxDoses){const oldest=await tx.get(doc(db,'prnPrescriptions',p.id,'history',String(count-p.maxDoses)));if(!oldest.exists())throw Error('Historical guard requires migration');if(Date.now()<oldest.data().createdAt.toMillis()+p.periodMinutes*60000)throw Error('Rolling allowance reached');}tx.set(doc(db,'prnPrescriptions',p.id,'history',String(count)),{event:event.id,createdAt:serverTimestamp()});tx.set(event,{prescription:p.id,actor:user.uid,createdAt:serverTimestamp(),reason});tx.set(guard,{lastAt:serverTimestamp(),event:event.id,count:old.exists()?old.data().count+1:1});});});};
+   const issue=problem(p);
+   article.innerHTML='<b>'+E(p.name)+' · '+E(p.dose)+'</b><p style="white-space:pre-line">'+E(p.instructions)+'</p><p>'+E(summary(p))+'</p><p>'+
+    (stop?'Discontinued — '+E(stop.reason):issue?E(issue):!consistent?'Administration history incomplete. Refresh and review before recording.':next?'Last recorded (UK): '+E(london(g.lastAt))+'<br>Earliest time under pilot limits (UK): '+E(next.toLocaleString('en-GB',{timeZone:'Europe/London'})):'No administration recorded')+'</p>';
+   const usable=!stop&&consistent&&!issue;
+   const b=document.createElement('button');
+   if(usable){
+    const info=document.createElement('p');
+    article.append(info);
+    const update=()=>{
+     const now=Date.now();
+     const count=recent.filter(e=>e.createdAt.toMillis()>now-p.periodMinutes*60000).length;
+     const blocked=next&&now<next.getTime();
+     const text='Doses left under the rolling limit for this entry — '+Math.max(0,p.maxDoses-count)+(count>=p.maxDoses?'. Limit reached.':blocked?'. Wait longer between doses.':'');
+     if(info.textContent!==text)info.textContent=text;
+     b.disabled=!active()||!!blocked;
+    };
+    refresh.push(update);
+    update();
+   }
+   if(usable&&role!=='Family'){
+    b.textContent='Record PRN administration';article.append(b);
+    b.onclick=()=>{if(!active())return;const reason=prompt('Why was it given? Describe the symptoms.')?.trim();if(!reason||reason.length>2000||!confirm('Record administration of '+p.name+' '+p.dose+' now?'))return;save(async()=>{const guard=doc(db,'prnGuards',p.id),event=doc(collection(db,'prnEvents'));await runTransaction(db,async tx=>{const [old,stopped]=await Promise.all([tx.get(guard),tx.get(doc(db,'prnStops',p.id))]);if(stopped.exists())throw Error('Prescription discontinued');const count=old.exists()?old.data().count+1:1;if(old.exists()&&Date.now()<old.data().lastAt.toMillis()+p.intervalMinutes*60000)throw Error('Minimum interval not reached');if(count>p.maxDoses){const oldest=await tx.get(doc(db,'prnPrescriptions',p.id,'history',String(count-p.maxDoses)));if(!oldest.exists())throw Error('Historical guard requires migration');if(Date.now()<oldest.data().createdAt.toMillis()+p.periodMinutes*60000)throw Error('Rolling allowance reached');}tx.set(doc(db,'prnPrescriptions',p.id,'history',String(count)),{event:event.id,createdAt:serverTimestamp()});tx.set(event,{prescription:p.id,actor:user.uid,createdAt:serverTimestamp(),reason});tx.set(guard,{lastAt:serverTimestamp(),event:event.id,count:old.exists()?old.data().count+1:1});});});};
    }
    if(owner&&!stop){const b=document.createElement('button');b.textContent='Discontinue PRN';b.disabled=!active();article.append(b);b.onclick=()=>{const reason=prompt('Reason for discontinuation:')?.trim();if(!reason||!confirm('Discontinue this PRN prescription?'))return;save(()=>runTransaction(db,async tx=>{const s=doc(db,'prnStops',p.id);if((await tx.get(s)).exists())throw Error('Already discontinued');tx.set(s,{actor:user.uid,createdAt:serverTimestamp(),reason});}));};}
    const history=document.createElement('details');history.innerHTML='<summary>Administration history</summary>'+recent.map(e=>'<p>'+E(london(e.createdAt))+' · '+E(authorName(e.actor))+' · '+E(e.reason)+'</p>').join('');article.append(history);panel.append(article);
   }
-  if(owner){const b=document.createElement('button');b.textContent='Add fictional PRN prescription';b.disabled=!active();panel.append(b);b.onclick=()=>{if(!active())return;const name=prompt('Medication name:')?.trim(),dose=prompt('Fixed prescribed dose:')?.trim(),instructions=prompt('Prescribed indications and instructions:')?.trim();if(!name||!dose||!instructions)return;const intervalMinutes=Number(prompt('Minimum interval in minutes:')),periodMinutes=Number(prompt('Allowance period in minutes:')),maxDoses=Number(prompt('Maximum number of fixed doses in that period:'));if(![intervalMinutes,periodMinutes,maxDoses].every(n=>Number.isInteger(n)&&n>0)||periodMinutes>10080||maxDoses>100){alert('Unsupported prescription limits');return;}if(!confirm('Add fictional fixed-dose prescription?'))return;save(async()=>{const bytes=new TextEncoder().encode(name.toLowerCase());const hash=await crypto.subtle.digest('SHA-256',bytes);const id=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');await runTransaction(db,async tx=>{const p=doc(db,'prnPrescriptions',id);if((await tx.get(p)).exists())throw Error('Matching PRN already exists');tx.set(p,{name,dose,instructions,intervalMinutes,periodMinutes,maxDoses});});});};}
+  if(owner){
+   const b=document.createElement('button');
+   b.textContent='Add fictional PRN prescription';
+   b.disabled=!active();
+   panel.append(b,form);
+   b.onclick=()=>{if(active()){form.hidden=false;form.elements.medicine.focus();}};
+  }
  }
  const stops=['prnPrescriptions','prnGuards','prnEvents','prnStops'].map((name,i)=>onSnapshot(collection(db,name),{includeMetadataChanges:true},snap=>{if(!live())return;ready[i]=!snap.metadata.fromCache;rows[i]=ready[i]?snap.docs.filter(d=>!d.metadata.hasPendingWrites).map(d=>({...d.data(),id:d.id})):[];draw();},error=>{if(!live())return;errors.push(error.code);ready[i]=false;rows[i]=[];draw();}));
- return ()=>{stops.forEach(fn=>fn());panel.remove();};
+ return ()=>{clearInterval(timer);stops.forEach(fn=>fn());panel.remove();};
 }
 
 function openMar(user,role,live){

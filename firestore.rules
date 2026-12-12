@@ -157,7 +157,7 @@ service cloud.firestore {
         && request.resource.data.dose is string && request.resource.data.dose.size() > 0
         && request.resource.data.instructions is string && request.resource.data.instructions.size() > 0
         && request.resource.data.intervalMinutes is int && request.resource.data.intervalMinutes > 0
-        && request.resource.data.periodMinutes is int && request.resource.data.periodMinutes > 0 && request.resource.data.periodMinutes <= 10080
+        && request.resource.data.periodMinutes is int && request.resource.data.periodMinutes >= request.resource.data.intervalMinutes && request.resource.data.periodMinutes <= 10080
         && request.resource.data.maxDoses is int && request.resource.data.maxDoses > 0 && request.resource.data.maxDoses <= 100
         ;
     }
