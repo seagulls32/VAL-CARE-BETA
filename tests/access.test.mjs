@@ -531,3 +531,23 @@ test('privileged browser sessions expire after ten minutes and hide care records
   }
  }finally{await browser.close();}
 });
+
+test('concurrent fictional shared care corrections retain both revisions and original',async()=>{
+ const original=await assertSucceeds(addDoc(shared(dbFor('carer')),entry('carer',{notes:'Fictional concurrent original'})));
+ const before=(await getDoc(original)).data();
+ const revisions=await Promise.all([
+  assertSucceeds(addDoc(shared(dbFor('carer')),entry('carer',{kind:'correction',target:original.id,reason:'Fictional correction A',fluid:150}))),
+  assertSucceeds(addDoc(shared(dbFor('manager')),entry('manager',{kind:'correction',target:original.id,reason:'Fictional correction B',fluid:200})))
+ ]);
+ assert.notEqual(revisions[0].id,revisions[1].id);
+ assert.deepEqual((await getDoc(original)).data(),before);
+ const rows=await getDocs(shared(dbFor('family')));
+ for(const [i,revision] of revisions.entries()){
+  const row=rows.docs.find(d=>d.id===revision.id);
+  assert.ok(row);
+  assert.equal(row.data().target,original.id);
+  assert.equal(row.data().actor,i?'manager':'carer');
+  await assertFails(deleteDoc(revision));
+  await assertFails(updateDoc(revision,{reason:'Tampered'}));
+ }
+});
