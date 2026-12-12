@@ -36,5 +36,22 @@ test('mobile audit filters combine UK saved date, care date, author and action, 
  await count(0);
  await page.getByText('Clear filters').click();
  await count(3);
+ await page.evaluate(()=>{
+  const note={id:'shared-test',actor:'carer',kind:'entry',notes:'Cup of tea',fluid:200,date:'2030-06-01',time:'22:21',category:'Food & drink'};
+  sharedRecords=[note];
+  sharedAudit.push({who:note.actor,actor:note.actor,action:sharedAction(note.kind),detail:JSON.stringify({after:note})});
+  setDay(note.date);
+  go('Care records');
+ });
+ const cards=page.locator('#view article');
+ assert.equal(await cards.count(),1);
+ assert.match(await cards.textContent(),/Cup of tea · 200 ml/);
+ assert.match(await cards.textContent(),/Casey/);
+ assert.equal(await cards.locator('button').count(),0);
+ await page.getByRole('button',{name:'Audit'}).click();
+ await page.getByLabel('Recorded by').selectOption({label:'Casey'});
+ await page.getByLabel('Action').selectOption({label:'Care entry added'});
+ await count(1);
+ assert.match(await page.locator('#auditResults').innerText(),/Cup of tea · 200 ml/);
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
 });
