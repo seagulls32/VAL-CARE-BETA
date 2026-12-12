@@ -440,3 +440,34 @@ test('isolated fictional care database backup and restoration round trip',async(
   await assertFails(updateDoc(doc(family,'sharedCare',rows[0].id),{notes:'Unauthorised edit'}));
  }finally{await isolated.clearFirestore();await isolated.cleanup();}
 });
+
+test('fictional shared care synchronises across independent phone and tablet browser sessions',async()=>{
+ const {chromium}=await import('playwright-core');
+ const {randomUUID}=await import('node:crypto');
+ const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined});
+ try{
+  const pages=[];
+  for(const [i,role] of ['Carer','Care Manager'].entries()){
+   const email='sync-'+randomUUID()+'@example.test',password='emulator-only-sync-password';
+   const response=await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-key',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password,returnSecureToken:true})});
+   assert.ok(response.ok);
+   const {localId}=await response.json();
+   await env.withSecurityRulesDisabled(async ctx=>setDoc(doc(ctx.firestore(),'users',localId),{role,active:true}));
+   const context=await browser.newContext({viewport:i?{width:1024,height:768}:{width:390,height:844}});
+   const page=await context.newPage();
+   page.setDefaultTimeout(15000);
+   await page.goto('http://127.0.0.1:5000/?emulator');
+   await page.locator('#loginform input[name=email]').fill(email);
+   await page.locator('#loginform input[name=password]').fill(password);
+   await page.locator('#loginform button').click();
+   await page.getByText('Signed in as '+role+'. Separate from legacy records and MAR.',{exact:true}).waitFor();
+   pages.push(page);
+  }
+  for(const i of [0,1]){
+   const notes='Fictional sync '+randomUUID();
+   await pages[i].locator('#sharedEdit textarea[name=notes]').fill(notes);
+   await pages[i].getByRole('button',{name:'Save entry',exact:true}).click();
+   for(const page of pages)await page.locator('#sharedList').getByText(notes+' · 0 ml',{exact:true}).waitFor();
+  }
+ }finally{await browser.close();}
+});
