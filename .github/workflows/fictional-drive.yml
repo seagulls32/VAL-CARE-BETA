@@ -2,6 +2,10 @@ name: Verify fictional Drive transfer
 on:
   workflow_dispatch:
     inputs:
+      snapshot:
+        description: Use a 316-record fictional snapshot instead of the short sample
+        type: boolean
+        default: false
       confirm:
         description: Upload one encrypted fictional file to the private backup folder
         type: boolean
@@ -30,12 +34,13 @@ jobs:
           sudo apt-get install -y --no-install-recommends age
       - name: Encrypt fixed sample and verify private Drive transfer
         env:
+          SNAPSHOT: ${{ inputs.snapshot }}
           RECIPIENT: ${{ vars.BACKUP_AGE_RECIPIENT }}
           FOLDER: ${{ secrets.DRIVE_FOLDER }}
           CREDENTIALS: ${{ secrets.DRIVE_CREDENTIALS }}
         run: |
           python3 -I - <<'PY'
-          import json, os, re, secrets, subprocess, sys
+          import hashlib, json, os, re, secrets, subprocess, sys
           from urllib.parse import urlencode
           from urllib.request import Request, build_opener, HTTPRedirectHandler
 
@@ -47,6 +52,31 @@ jobs:
               if not ok:
                   raise ValueError()
 
+          def fixture():
+              groups = (
+                  'beta users displayNames pilotAccess sharedCare marSchedules marOutcomes '
+                  'marCorrections marChanges marDiscontinuations prnPrescriptions prnStops '
+                  'prnGuards prnEvents marChanges/fictional/history prnPrescriptions/fictional/history'
+              ).split()
+              stamp = '2026-01-01T12:34:56.123Z'
+              records = {}
+              for group in groups:
+                  rows = records[group] = []
+                  for i in range(301 if group == 'sharedCare' else 1):
+                      fields = {
+                          'label': {'stringValue': 'Synthetic record'},
+                          'created': {'timestampValue': stamp},
+                          'amount': {'integerValue': str(i)},
+                          'active': {'booleanValue': i % 2 == 0},
+                          'notes': {'arrayValue': {'values': [{'stringValue': 'Fictional ✓'}]}},
+                          'detail': {'mapValue': {'fields': {'group': {'stringValue': group}}}},
+                      }
+                      path = group + '/' + (f'entry{i}' if i else 'fictional')
+                      rows.append(dict(path=path, fields=fields, createTime=stamp, updateTime=stamp))
+              check(len(records) == 16 and sum(map(len, records.values())) == 316)
+              data = dict(version=2, readTime=stamp, collections=records)
+              return json.dumps(data, sort_keys=True, separators=(',', ':')).encode()
+
           def run():
               recipient = os.environ.pop('RECIPIENT')
               folder = os.environ.pop('FOLDER').strip()
@@ -55,8 +85,17 @@ jobs:
               check(re.fullmatch(r'age1[a-z0-9]{58}', recipient))
               check(re.fullmatch(r'[A-Za-z0-9_-]+', folder))
               check(re.fullmatch(r'[0-9]+', run_id))
+              mode = os.environ['SNAPSHOT']
+              check(mode in ('true', 'false'))
+              if mode == 'true':
+                  sample = fixture()
+                  check(hashlib.sha256(sample).hexdigest() == 'aa3438264c23e0058cbd2c533a864439a92ba705332ed37d8880be4adb452224')
+                  prefix = 'Val-Care-Fictional-316-'
+              else:
+                  sample = b'VAL CARE FICTIONAL BACKUP TEST'
+                  prefix = 'Val-Care-Fictional-'
               blob = subprocess.run(['/usr/bin/age', '-r', recipient], env={},
-                  input=b'VAL CARE FICTIONAL BACKUP TEST', capture_output=True,
+                  input=sample, capture_output=True,
                   timeout=15, check=True).stdout
               check(blob.startswith(b'age-encryption.org/v1\n'))
               print('Fictional sample encrypted', flush=True)
@@ -64,8 +103,8 @@ jobs:
               http = build_opener(NoRedirect())
               def send(req):
                   with http.open(req, timeout=25) as reply:
-                      data = reply.read(65537)
-                      check(len(data) <= 65536)
+                      data = reply.read(262145)
+                      check(len(data) <= 262144)
                       return data
 
               form = {k: creds[k] for k in ('client_id','client_secret','refresh_token')}
@@ -91,7 +130,7 @@ jobs:
               private(info)
               check(info['mimeType'] == 'application/vnd.google-apps.folder')
               print('Private folder verified', flush=True)
-              meta = {'name': 'Val-Care-Fictional-' + run_id + '.age', 'parents': [folder]}
+              meta = {'name': prefix + run_id + '.age', 'parents': [folder]}
               boundary = secrets.token_hex(24)
               body = (f'--{boundary}\r\nContent-Type: application/json\r\n\r\n'
                       f'{json.dumps(meta)}\r\n--{boundary}\r\n'
