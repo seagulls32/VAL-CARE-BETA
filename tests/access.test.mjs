@@ -286,3 +286,27 @@ test('PRN stopped prescriptions and unauthorised writes are rejected',async()=>{
 });
 
 test('PRN permits prescribed minimum interval before rolling allowance is exhausted',async()=>{await prnSetup('prn-flex');await env.withSecurityRulesDisabled(async ctx=>{await setDoc(doc(ctx.firestore(),'prnGuards','prn-flex'),{lastAt:new Date(Date.now()-120*60000),count:1,event:'AAAAAAAAAAAAAAAAAAAA'});});await assertSucceeds(prnRecord('carer','prn-flex'));});
+
+test('PRN rolling maximum blocks extra doses and permits only one after oldest expires',async()=>{
+ const id='prn-rolling-boundary';
+ await prnSetup(id,{maxDoses:3,intervalMinutes:60,periodMinutes:1440});
+ const seed=async ages=>env.withSecurityRulesDisabled(async ctx=>{
+  const db=ctx.firestore(),base=Date.now();
+  for(let i=0;i<ages.length;i++){
+   const event=String(i+1).padStart(20,'0'),createdAt=new Date(base-ages[i]*60000);
+   await setDoc(doc(db,'prnPrescriptions',id,'history',String(i+1)),{event,createdAt});
+   await setDoc(doc(db,'prnEvents',event),{prescription:id,actor:'carer',createdAt,reason:'Fictional seeded administration'});
+  }
+  await setDoc(doc(db,'prnGuards',id),{count:ages.length,lastAt:new Date(base-ages.at(-1)*60000),event:String(ages.length).padStart(20,'0')});
+ });
+ await seed([180,120]);
+ await assertSucceeds(prnRecord('carer',id));
+ await seed([240,180,120]);
+ await assertFails(prnRecord('carer',id));
+ assert.equal((await getDoc(doc(dbFor(owner),'prnGuards',id))).data().count,3);
+ await seed([1500,180,120]);
+ const results=await Promise.allSettled([prnRecord('carer',id),prnRecord('manager',id)]);
+ assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
+ assert.equal((await getDoc(doc(dbFor(owner),'prnGuards',id))).data().count,4);
+ await assertFails(prnRecord('carer',id));
+});
