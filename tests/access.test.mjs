@@ -240,6 +240,7 @@ function prnRecord(uid,id,changes={}){
  const db=dbFor(uid),guard=doc(db,'prnGuards',id),event=doc(collection(db,'prnEvents'));
  return runTransaction(db,async tx=>{
   const old=await tx.get(guard);
+  tx.set(doc(db,'prnPrescriptions',id,'history',String(old.exists()?old.data().count+1:1)),{event:event.id,createdAt:serverTimestamp()});
   tx.set(event,{prescription:id,actor:uid,createdAt:serverTimestamp(),reason:'Fictional symptom',...changes});
   tx.set(guard,{lastAt:serverTimestamp(),event:event.id,count:old.exists()?old.data().count+1:1});
  });
@@ -261,9 +262,9 @@ test('PRN concurrent carers cannot both record a dose',async()=>{
  assert.equal((await getDoc(doc(dbFor(owner),'prnGuards','prn-race'))).data().count,1);
 });
 test('PRN rolling allowance and minimum interval independently reject early doses',async()=>{
- for(const [id,config,elapsed] of [['prn-allowance',{},120],['prn-interval',{intervalMinutes:480},420]]){
+ for(const [id,config,elapsed] of [['prn-allowance',{maxDoses:1},120],['prn-interval',{intervalMinutes:480},420]]){
   await prnSetup(id,config);
-  await env.withSecurityRulesDisabled(async ctx=>{await setDoc(doc(ctx.firestore(),'prnGuards',id),{lastAt:new Date(Date.now()-elapsed*60000),count:1,event:'AAAAAAAAAAAAAAAAAAAA'});});
+  await env.withSecurityRulesDisabled(async ctx=>{await setDoc(doc(ctx.firestore(),'prnGuards',id),{lastAt:new Date(Date.now()-elapsed*60000),count:1,event:'AAAAAAAAAAAAAAAAAAAA'});await setDoc(doc(ctx.firestore(),'prnPrescriptions',id,'history','1'),{createdAt:new Date(Date.now()-elapsed*60000),event:'AAAAAAAAAAAAAAAAAAAA'});});
   await assertFails(prnRecord('carer',id));
  }
  await prnSetup('prn-eligible');
@@ -283,3 +284,5 @@ test('PRN stopped prescriptions and unauthorised writes are rejected',async()=>{
  await assertFails(addDoc(collection(dbFor('carer'),'prnEvents'),{prescription:'prn-access',actor:'carer',createdAt:serverTimestamp(),reason:'Bypass attempt'}));
  await assertSucceeds(prnRecord('carer','prn-access'));
 });
+
+test('PRN permits prescribed minimum interval before rolling allowance is exhausted',async()=>{await prnSetup('prn-flex');await env.withSecurityRulesDisabled(async ctx=>{await setDoc(doc(ctx.firestore(),'prnGuards','prn-flex'),{lastAt:new Date(Date.now()-120*60000),count:1,event:'AAAAAAAAAAAAAAAAAAAA'});});await assertSucceeds(prnRecord('carer','prn-flex'));});

@@ -147,7 +147,7 @@ service cloud.firestore {
         && request.resource.data.intervalMinutes is int && request.resource.data.intervalMinutes > 0
         && request.resource.data.periodMinutes is int && request.resource.data.periodMinutes > 0 && request.resource.data.periodMinutes <= 10080
         && request.resource.data.maxDoses is int && request.resource.data.maxDoses > 0 && request.resource.data.maxDoses <= 100
-        && request.resource.data.periodMinutes * 60 % request.resource.data.maxDoses == 0;
+        ;
     }
     match /prnStops/{id} {
       allow read: if owner() || activeMember();
@@ -165,14 +165,25 @@ service cloud.firestore {
           && d.lastAt == request.time && d.event is string && d.event.matches('[A-Za-z0-9]{20}')
           && d.count is int
           && !exists(/databases/$(database)/documents/prnEvents/$(d.event))
-          && getAfter(/databases/$(database)/documents/prnEvents/$(d.event)).data.prescription == id;
+          && getAfter(/databases/$(database)/documents/prnEvents/$(d.event)).data.prescription == id
+          && getAfter(/databases/$(database)/documents/prnPrescriptions/$(id)/history/$(string(d.count))).data.event == d.event;
       }
       allow read: if owner() || activeMember();
       allow create: if validGuard() && request.resource.data.count == 1;
       allow update: if validGuard()
         && request.resource.data.count == resource.data.count + 1
         && request.time >= resource.data.lastAt + duration.value(prescription().intervalMinutes,'m')
-        && request.time >= resource.data.lastAt + duration.value(prescription().periodMinutes * 60 / prescription().maxDoses + 1,'s');
+        && (resource.data.count < prescription().maxDoses
+          || request.time >= get(/databases/$(database)/documents/prnPrescriptions/$(id)/history/$(string(resource.data.count - prescription().maxDoses + 1))).data.createdAt + duration.value(prescription().periodMinutes,'m'));
+    }
+    match /prnPrescriptions/{id}/history/{sequence} {
+      allow read: if owner() || activeMember();
+      allow create: if writer()
+        && request.resource.data.keys().hasOnly(['event','createdAt'])
+        && request.resource.data.createdAt == request.time
+        && getAfter(/databases/$(database)/documents/prnGuards/$(id)).data.lastAt == request.time
+        && string(getAfter(/databases/$(database)/documents/prnGuards/$(id)).data.count) == sequence
+        && getAfter(/databases/$(database)/documents/prnGuards/$(id)).data.event == request.resource.data.event;
     }
     match /prnEvents/{id} {
       allow read: if owner() || activeMember();
