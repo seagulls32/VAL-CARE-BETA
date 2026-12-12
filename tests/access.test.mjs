@@ -220,3 +220,16 @@ test('recurring schedule can be retried after a cancelled transaction', async()=
   assert.equal(snap.data().date,'2026-12-'+(26+i));
  }
 });
+
+test('simultaneous recurring schedule transactions retain one matching record',async()=>{
+ const db=dbFor(owner);
+ const ref=doc(db,'marSchedules','fictional-concurrent-test');
+ const save=()=>runTransaction(db,async tx=>{
+  if((await tx.get(ref)).exists())throw Error('Already scheduled');
+  tx.set(ref,{name:'Fictional concurrent test',dose:'Test dose',date:'2026-12-28',due:'09:00'});
+ });
+ const results=await Promise.allSettled([save(),save()]);
+ assert.equal(results.filter(x=>x.status==='fulfilled').length,1);
+ assert.equal(results.filter(x=>x.status==='rejected').length,1);
+ assert.equal((await getDoc(ref)).data().name,'Fictional concurrent test');
+});
