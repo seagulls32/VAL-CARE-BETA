@@ -135,6 +135,56 @@ service cloud.firestore {
         && request.resource.data.reason.size() <= 1000;
     }
 
+    // PRN fixed-dose pilot: conservative rolling allowance via enforced spacing.
+    match /prnPrescriptions/{id} {
+      allow read: if owner() || activeMember();
+      allow create: if owner()
+        && request.resource.data.keys().hasAll(['name','dose','instructions','intervalMinutes','periodMinutes','maxDoses'])
+        && request.resource.data.keys().hasOnly(['name','dose','instructions','intervalMinutes','periodMinutes','maxDoses'])
+        && request.resource.data.name is string && request.resource.data.name.size() > 0
+        && request.resource.data.dose is string && request.resource.data.dose.size() > 0
+        && request.resource.data.instructions is string && request.resource.data.instructions.size() > 0
+        && request.resource.data.intervalMinutes is int && request.resource.data.intervalMinutes > 0
+        && request.resource.data.periodMinutes is int && request.resource.data.periodMinutes > 0 && request.resource.data.periodMinutes <= 10080
+        && request.resource.data.maxDoses is int && request.resource.data.maxDoses > 0 && request.resource.data.maxDoses <= 100
+        && request.resource.data.periodMinutes * 60 % request.resource.data.maxDoses == 0;
+    }
+    match /prnStops/{id} {
+      allow read: if owner() || activeMember();
+      allow create: if owner() && request.resource.data.keys().hasOnly(['actor','createdAt','reason'])
+        && request.resource.data.actor == request.auth.uid && request.resource.data.createdAt == request.time
+        && request.resource.data.reason is string && request.resource.data.reason.size() > 0;
+    }
+    match /prnGuards/{id} {
+      function prescription() { return get(/databases/$(database)/documents/prnPrescriptions/$(id)).data; }
+      function validGuard() {
+        let d = request.resource.data;
+        let p = prescription();
+        return writer() && !existsAfter(/databases/$(database)/documents/prnStops/$(id))
+          && d.keys().hasOnly(['lastAt','event','count'])
+          && d.lastAt == request.time && d.event is string && d.event.matches('[A-Za-z0-9]{20}')
+          && d.count is int
+          && !exists(/databases/$(database)/documents/prnEvents/$(d.event))
+          && getAfter(/databases/$(database)/documents/prnEvents/$(d.event)).data.prescription == id;
+      }
+      allow read: if owner() || activeMember();
+      allow create: if validGuard() && request.resource.data.count == 1;
+      allow update: if validGuard()
+        && request.resource.data.count == resource.data.count + 1
+        && request.time >= resource.data.lastAt + duration.value(prescription().intervalMinutes,'m')
+        && request.time >= resource.data.lastAt + duration.value(prescription().periodMinutes * 60 / prescription().maxDoses + 1,'s');
+    }
+    match /prnEvents/{id} {
+      allow read: if owner() || activeMember();
+      allow create: if writer()
+        && request.resource.data.keys().hasOnly(['prescription','actor','createdAt','reason'])
+        && request.resource.data.actor == request.auth.uid && request.resource.data.createdAt == request.time
+        && request.resource.data.reason is string && request.resource.data.reason.size() > 0 && request.resource.data.reason.size() <= 2000
+        && request.resource.data.prescription is string
+        && getAfter(/databases/$(database)/documents/prnGuards/$(request.resource.data.prescription)).data.event == id
+        && getAfter(/databases/$(database)/documents/prnGuards/$(request.resource.data.prescription)).data.lastAt == request.time;
+    }
+
     match /sharedCare/{id} {
       function validEntry(entry) {
         return entry.keys().hasAll(['kind','target','actor','createdAt','date','time','category','notes','reason','fluid'])
