@@ -68,17 +68,29 @@ service cloud.firestore {
     // Immutable replacement details for a pending dose.
     match /marChanges/{id} {
       allow read: if owner() || activeMember();
-      allow create: if owner()
+      function validChange() { return owner()
         && exists(/databases/$(database)/documents/marSchedules/$(id))
         && !existsAfter(/databases/$(database)/documents/marOutcomes/$(id))
         && !existsAfter(/databases/$(database)/documents/marDiscontinuations/$(id))
         && request.resource.data.keys().hasAll(['actor','createdAt','reason','dose','instructions'])
-        && request.resource.data.keys().hasOnly(['actor','createdAt','reason','dose','instructions'])
+        && request.resource.data.keys().hasOnly(['actor','createdAt','reason','dose','instructions','archive'])
         && request.resource.data.actor == request.auth.uid
         && request.resource.data.createdAt == request.time
         && request.resource.data.reason is string && request.resource.data.reason.size() > 0 && request.resource.data.reason.size() <= 1000
         && request.resource.data.dose is string && request.resource.data.dose.size() > 0 && request.resource.data.dose.size() <= 200
-        && request.resource.data.instructions is string && request.resource.data.instructions.size() <= 2000;
+        && request.resource.data.instructions is string && request.resource.data.instructions.size() <= 2000; }
+      allow create: if validChange() && !('archive' in request.resource.data);
+      allow update: if validChange() && request.resource.data.archive is string
+        && request.resource.data.archive.matches('[A-Za-z0-9]{20}')
+        && !exists(/databases/$(database)/documents/marChanges/$(id)/history/$(request.resource.data.archive))
+        && getAfter(/databases/$(database)/documents/marChanges/$(id)/history/$(request.resource.data.archive)).data == resource.data;
+    }
+    match /marChanges/{id}/history/{archive} {
+      allow read: if owner() || activeMember();
+      allow create: if owner()
+        && request.resource.data == get(/databases/$(database)/documents/marChanges/$(id)).data
+        && getAfter(/databases/$(database)/documents/marChanges/$(id)).data.archive == archive
+        && getAfter(/databases/$(database)/documents/marChanges/$(id)).data.createdAt == request.time;
     }
     // Immutable cancellation of an individual scheduled dose.
     match /marDiscontinuations/{id} {

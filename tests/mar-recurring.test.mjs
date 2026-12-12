@@ -46,3 +46,5 @@ test('discontinued doses retain schedule and block outcome creation',()=>{assert
 test('prescription changes are separate and checked in administration transaction',()=>{assert.ok(html.includes("doc(db,'marChanges',id)"));assert.ok(html.includes('Prescription changed; review before recording'));assert.ok(html.includes('Discontinue matching future doses'));});
 
 test('group discontinuation uses bounded batches and reports partial completion',()=>{assert.ok(html.includes('targets.slice(offset,offset+9)'));assert.ok(html.includes('Incomplete discontinuation:'));assert.ok(!html.includes('targets.length>9'));});
+
+test('repeat amendments archive previous details and compare server revision',()=>{assert.ok(html.includes('tx.set(archive,prior.data())'));assert.ok(html.includes('!revised.data().createdAt.isEqual(change.createdAt)'));});
