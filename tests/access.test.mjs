@@ -469,5 +469,15 @@ test('fictional shared care synchronises across independent phone and tablet bro
    await pages[i].getByRole('button',{name:'Save entry',exact:true}).click();
    for(const page of pages)await page.locator('#sharedList').getByText(notes+' · 0 ml',{exact:true}).waitFor();
   }
+  const disconnected=pages[0],online=pages[1];
+  await disconnected.context().setOffline(true);
+  await disconnected.waitForFunction(()=>!navigator.onLine);
+  const notes='Fictional reconnect '+randomUUID();
+  await online.locator('#sharedEdit textarea[name=notes]').fill(notes);
+  await online.getByRole('button',{name:'Save entry',exact:true}).click();
+  await online.locator('#sharedList').getByText(notes+' · 0 ml',{exact:true}).waitFor();
+  await disconnected.context().setOffline(false);
+  await disconnected.waitForFunction(()=>navigator.onLine);
+  await disconnected.locator('#sharedList').getByText(notes+' · 0 ml',{exact:true}).waitFor({timeout:45000});
  }finally{await browser.close();}
 });
