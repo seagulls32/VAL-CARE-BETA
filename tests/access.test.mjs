@@ -494,3 +494,38 @@ test('fictional shared care synchronises across independent phone and tablet bro
   assert.equal(await disconnected.getByText(restricted+' · 0 ml',{exact:true}).count(),0);
  }finally{await browser.close();}
 });
+
+test('privileged browser sessions expire after ten minutes and hide care records',async()=>{
+ const {chromium}=await import('playwright-core');
+ const {randomUUID}=await import('node:crypto');
+ const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined});
+ try{
+  for(const role of ['Administrator','Care Manager']){
+   const email='idle-'+randomUUID()+'@example.test',password='emulator-only-idle-password';
+   const response=await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-key',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password,returnSecureToken:true})});
+   assert.ok(response.ok);
+   const {localId}=await response.json();
+   await env.withSecurityRulesDisabled(async ctx=>setDoc(doc(ctx.firestore(),'users',localId),{role,active:true}));
+   const context=await browser.newContext();
+   try{
+    const page=await context.newPage();
+    page.setDefaultTimeout(15000);
+    await page.goto('http://127.0.0.1:5000/?emulator');
+    await page.locator('#loginform input[name=email]').fill(email);
+    await page.locator('#loginform input[name=password]').fill(password);
+    await page.locator('#loginform button').click();
+    await page.getByText('Signed in as '+role+'. Separate from legacy records and MAR.',{exact:true}).waitFor();
+    const remaining=await page.evaluate(uid=>Number(sessionStorage.getItem('val-care-idle:'+uid))-Date.now(),localId);
+    assert.ok(remaining>590000&&remaining<=600000);
+    await page.clock.install();
+    await page.clock.fastForward(remaining-30000);
+    await page.getByRole('button',{name:'Stay signed in'}).waitFor();
+    await page.getByRole('button',{name:'Stay signed in'}).click();
+    await page.getByRole('button',{name:'Stay signed in'}).waitFor({state:'hidden'});
+    await page.clock.fastForward(601000);
+    await page.locator('#loginform').waitFor({state:'visible'});
+    await page.locator('#sharedEdit').waitFor({state:'detached'});
+   }finally{await context.close();}
+  }
+ }finally{await browser.close();}
+});
