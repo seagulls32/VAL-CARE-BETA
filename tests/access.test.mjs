@@ -310,3 +310,64 @@ test('PRN rolling maximum blocks extra doses and permits only one after oldest e
  assert.equal((await getDoc(doc(dbFor(owner),'prnGuards',id))).data().count,4);
  await assertFails(prnRecord('carer',id));
 });
+
+const amendment = (changes={})=>({actor:owner,createdAt:serverTimestamp(),dose:'Fictional revised dose',instructions:'Fictional instructions',reason:'Fictional prescription source',...changes});
+async function amendmentFixture(id){
+ const db=dbFor(owner);
+ await assertSucceeds(setDoc(doc(db,'marSchedules',id),{name:'Fictional amendment test',dose:'Original fictional dose',date:'2026-12-28',due:'09:00'}));
+ return doc(db,'marChanges',id);
+}
+function amendAgain(p,changes={},archiveChanges={}){
+ const db=p.firestore;
+ return runTransaction(db,async tx=>{
+  const old=await tx.get(p);
+  const archive=doc(collection(p,'history'));
+  tx.set(archive,{...old.data(),...archiveChanges});
+  tx.set(p,amendment({...changes,archive:archive.id}));
+ });
+}
+test('repeat prescription amendments preserve exact immutable history',async()=>{
+ const p=await amendmentFixture('amend-history-test');
+ await assertSucceeds(setDoc(p,amendment()));
+ const first=(await getDoc(p)).data();
+ await assertSucceeds(amendAgain(p,{dose:'Second fictional dose'}));
+ const second=(await getDoc(p)).data();
+ await assertSucceeds(amendAgain(p,{dose:'Third fictional dose'}));
+ const history=await getDocs(collection(p,'history'));
+ assert.equal(history.size,2);
+ assert.deepEqual((await getDoc(doc(p,'history',second.archive))).data(),first);
+ const latest=(await getDoc(p)).data();
+ assert.deepEqual((await getDoc(doc(p,'history',latest.archive))).data(),second);
+ for(const row of history.docs){
+  await assertFails(updateDoc(row.ref,{reason:'Tampered'}));
+  await assertFails(deleteDoc(row.ref));
+ }
+ await assertFails(deleteDoc(p));
+ await assertFails(setDoc(p,amendment()));
+ await assertFails(amendAgain(p,{}, {dose:'Forged archive'}));
+ await assertFails(setDoc(doc(collection(p,'history')),first));
+ assert.equal((await getDoc(p)).data().dose,'Third fictional dose');
+});
+test('amendments reject unauthorised actors and invalid prescription details',async()=>{
+ const p=await amendmentFixture('amend-access-test');
+ for(const uid of ['carer','manager','admin','family','suspended','unknown',undefined]){
+  await assertFails(setDoc(doc(dbFor(uid),p.path),amendment({actor:uid||'unknown'})));
+ }
+ for(const changes of [{reason:''},{dose:''},{actor:'carer'},{createdAt:new Date(0)},{instructions:'x'.repeat(2001)}]){
+  await assertFails(setDoc(p,amendment(changes)));
+ }
+ await assertSucceeds(setDoc(p,amendment()));
+ await assertSucceeds(getDocs(collection(doc(dbFor('family'),p.path),'history')));
+ await assertFails(getDocs(collection(doc(dbFor('suspended'),p.path),'history')));
+});
+test('amendments cannot change administered or discontinued doses',async()=>{
+ for(const [id,kind] of [['amend-administered-test','outcome'],['amend-stopped-test','stop']]){
+  const p=await amendmentFixture(id);
+  await assertSucceeds(setDoc(p,amendment()));
+  await env.withSecurityRulesDisabled(async ctx=>{
+   await setDoc(doc(ctx.firestore(),kind==='outcome'?'marOutcomes':'marDiscontinuations',id),{actor:owner,createdAt:new Date(),reason:'Fictional fixture'});
+  });
+  await assertFails(amendAgain(p));
+  assert.equal((await getDocs(collection(p,'history'))).size,0);
+ }
+});
