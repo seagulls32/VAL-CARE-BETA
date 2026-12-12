@@ -47,3 +47,13 @@ User confirmed readable names, hydration 825 → 1025 → 975 → 825 ml, care c
 
 ## Beta 0.9
 Active account count from server, excluding suspended and invalid-role profiles, including protected owner once. Outstanding: role permission regression including displayNames, care screen consistency, MAR permissions and shared design, backup/recovery, final orange icon. No production deployment or real care data until security and functional signoff.
+
+## Backup and recovery acceptance requirements
+
+- Use managed Firestore backups under the project owner's control, subject to billing and regional availability. Do not expose database export controls to care accounts.
+- Include all Firestore collections, including shared care, MAR schedules, outcomes, corrections, display names and legacy records. Firebase Authentication accounts and Hosting releases require separate recovery arrangements.
+- Proposed retention: daily backups for 14 days, subject to owner approval and cost review.
+- Restore to a separate database or isolated test project, never overwrite the live database during a drill.
+- Verify record counts, document identifiers, timestamps, original outcomes and correction history, and reapply and test access rules before permitting access.
+- Record backup success, restore date, recovery duration and any missing records. Do not declare recovery tested until an actual fictional-data restore succeeds.
+- Additional role security test submission remains blocked; independent verification remains a release gate.
