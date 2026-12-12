@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Privacy policy | Val Care Backup</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <strong>Val Care Backup</strong>
+    <nav aria-label="Backup information">
+      <a href="index.html">How it works</a>
+      <a href="privacy.html" aria-current="page">Privacy policy</a>
+    </nav>
+  </header>
+  <main>
+    <p class="label">Review draft · 12 December 2026</p>
+    <h1>Privacy policy</h1>
+    <p class="lead">This policy covers Val Care Backup and its use of Google Drive. The project owner operates the beta for fictional records only. Automatic backups are off.</p>
+    <h2>What the app can access</h2>
+    <p><strong>Google Drive.</strong> The owner grants <code>drive.file</code> access to files the app creates or that the owner opens with it. The app reads folder permissions to check privacy. It uses file and folder IDs, names, creation times, backup markers and bin status to locate and manage archives. It downloads encrypted contents for verification and recovery.</p>
+    <p><strong>Val Care Beta.</strong> The test upload used a fictional record. The planned daily job reads selected Firestore data, including user names, email addresses, roles, account status, care notes, medication schedules, outcomes, corrections, author identifiers and timestamps. It omits Firebase Authentication passwords and sign-in sessions.</p>
+    <h2>How the data is used and protected</h2>
+    <p>Google handles consent and issues tokens. A refresh token allows access while the owner is away. The test setup stores credentials and the recovery key in private app storage on the owner’s device. The automated job would need protected access to both. The owner must also keep an independent recovery key copy.</p>
+    <p>The backup process handles readable records during export and recovery. It uses AES-256-GCM to encrypt each archive before upload. Drive stores the encrypted file and its metadata. The backup process does not upload the recovery key to Drive.</p>
+    <p>Google provides Firestore storage, authorisation and Drive storage. Anyone with control of the backup device or service could access sensitive information. Keep the folder private and restrict access to the device and service.</p>
+    <p>Val Care Backup uses Google data only to provide backup, verification, retention and recovery. It does not sell that data or use it for advertising or AI training. Its use and transfer of Google API data will follow the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
+    <h2>How long files are kept</h2>
+    <p>Manual test files remain until the owner removes them. If daily backups are enabled, each successful verification triggers a check for matching automated archives older than 14 days in the designated folder. The job moves these to the Drive bin. Failed or missed runs can leave files in place longer. Google’s bin retention applies until permanent deletion.</p>
+    <h2>Withdraw access or delete copies</h2>
+    <ol>
+      <li>Open <a href="https://myaccount.google.com/connections">Google Account connections</a>, choose Val Care Backup and remove access. This stops future authorised Drive access. Existing files remain.</li>
+      <li>To remove an archive, move it to the bin in Drive. Permanently delete that specific file from the bin if you are sure you no longer need it.</li>
+      <li>Remove unwanted downloads, restored test records and stored tokens separately. Deleting a backup leaves the source records in Firestore unchanged. Keep the recovery key for any archives you retain.</li>
+    </ol>
+    <h2>Questions and deletion requests</h2>
+    <p>Contact the project owner through the support address shown on the Val Care Backup Google consent screen. Never include records, passwords, tokens or recovery keys in a message.</p>
+    <p><a href="index.html">Back to how Val Care Backup works</a></p>
+  </main>
+  <footer>Val Care Backup · Fictional records only</footer>
+</body>
+</html>
