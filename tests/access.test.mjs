@@ -1,0 +1,762 @@
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
+import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, serverTimestamp, setDoc, updateDoc, runTransaction } from 'firebase/firestore';
+
+const owner = 'KXf54fJkK7OIdUtRZUFQY1RmHQo1';
+let env;
+
+before(async () => {
+  env = await initializeTestEnvironment({
+    projectId: 'demo-val-care-beta',
+    firestore: { rules: await readFile('firestore.rules', 'utf8') },
+  });
+  await env.withSecurityRulesDisabled(async ctx => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'beta/logbook'), { records: [], meds: [], audit: [], revision: 0 });
+    for (const [id, role, active] of [
+      ['carer', 'Carer', true], ['manager', 'Care Manager', true],
+      ['admin', 'Administrator', true], ['family', 'Family', true],
+      ['suspended', 'Carer', false],
+    ]) {
+      await setDoc(doc(db, 'users', id), { role, active });
+    }
+  });
+});
+
+after(async () => { await env?.cleanup(); });
+
+const dbFor = uid => (uid ? env.authenticatedContext(uid) : env.unauthenticatedContext()).firestore();
+const entry = (actor, changes = {}) => ({
+  actor, kind: 'entry', target: '', createdAt: serverTimestamp(), date: '2026-12-10',
+  time: '12:00', category: 'Food & drink', notes: 'Fictional person offered water', reason: '', fluid: 125,
+  ...changes,
+});
+const shared = db => collection(db, 'sharedCare');
+
+test('legacy logbook and user management stay owner-only', async () => {
+  await assertSucceeds(getDoc(doc(dbFor(owner), 'beta/logbook')));
+  await assertSucceeds(getDocs(collection(dbFor(owner), 'users')));
+  for (const uid of [undefined, 'carer', 'manager', 'admin', 'family', 'suspended', 'unknown']) {
+    await assertFails(getDoc(doc(dbFor(uid), 'beta/logbook')));
+    await assertFails(getDocs(collection(dbFor(uid), 'users')));
+  }
+  await assertSucceeds(getDoc(doc(dbFor('family'), 'users/family')));
+  await assertFails(updateDoc(doc(dbFor('family'), 'users/family'), { role: 'Administrator' }));
+});
+
+test('only active members read shared care and only writers add entries', async () => {
+  for (const uid of [owner, 'carer', 'manager', 'admin', 'family']) {
+    await assertSucceeds(getDocs(shared(dbFor(uid))));
+  }
+  for (const uid of [undefined, 'suspended', 'unknown']) {
+    await assertFails(getDocs(shared(dbFor(uid))));
+    await assertFails(addDoc(shared(dbFor(uid)), entry(uid ?? 'unknown')));
+  }
+  await assertFails(addDoc(shared(dbFor('family')), entry('family')));
+  for (const uid of [owner, 'carer', 'manager', 'admin']) {
+    await assertSucceeds(addDoc(shared(dbFor(uid)), entry(uid)));
+  }
+});
+
+test('shared care preserves history and limits who can correct or void', async () => {
+  const carer = dbFor('carer');
+  const original = await assertSucceeds(addDoc(shared(carer), entry('carer')));
+  const correction = { kind: 'correction', target: original.id, reason: 'Fictional volume corrected', fluid: 150 };
+  await assertFails(updateDoc(original, { fluid: 150 }));
+  await assertFails(deleteDoc(doc(dbFor(owner), original.path)));
+  await assertFails(addDoc(shared(carer), entry('manager')));
+  await assertFails(addDoc(shared(carer), entry('carer', { notes: '  ' })));
+  await assertFails(addDoc(shared(carer), entry('carer', { time: '29:99' })));
+  await assertSucceeds(addDoc(shared(carer), entry('carer', correction)));
+  await assertSucceeds(addDoc(shared(dbFor('manager')), entry('manager', { ...correction, kind: 'void' })));
+  const managerOriginal = await assertSucceeds(addDoc(shared(dbFor('manager')), entry('manager')));
+  await assertFails(addDoc(shared(carer), entry('carer', { ...correction, target: managerOriginal.id })));
+});
+
+test('browser saves fictional care, blocks offline controls, reconnects and expires inactive session', async () => {
+  const { chromium } = await import('playwright-core');
+  const email = 'fictional-carer@example.test';
+  const password = 'emulator-only-password';
+  const response = await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-key', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password, returnSecureToken: true }),
+  });
+  if (!response.ok) throw Error('Fictional account creation failed: ' + await response.text());
+  const { localId } = await response.json();
+  await env.withSecurityRulesDisabled(async ctx => {
+    await setDoc(doc(ctx.firestore(), 'users', localId), { role: 'Carer', active: true });
+  });
+
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_PATH || undefined,
+  });
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    page.setDefaultTimeout(12000);
+    page.on('pageerror', error => console.error(error));
+    await page.clock.install();
+    await page.goto('http://127.0.0.1:5000/?emulator', { timeout: 15000 });
+    await page.getByText('Sign in to access the fictional beta.', { exact: true }).waitFor({ timeout: 15000 });
+    await page.locator('#loginform input[name=email]').fill(email);
+    await page.locator('#loginform input[name=password]').fill(password);
+    await page.locator('#loginform button').click();
+    await page.locator('#sharedEdit textarea[name=notes]').fill('Fictional browser test handover');
+    await page.getByRole('button', { name: 'Save entry', exact: true }).click();
+    await page.locator('#sharedList').getByText('Fictional browser test handover · 0 ml', { exact: true }).waitFor();
+    const saved = await getDocs(shared(dbFor(localId)));
+    assert.ok(saved.docs.some(document => document.data().notes === 'Fictional browser test handover'));
+    await page.context().setOffline(true);
+    await page.locator('#connectionWarning').waitFor({state:'visible'});
+    assert.equal(await page.locator('#shared').evaluate(el=>el.inert), true);
+    assert.equal(await page.locator('#app').evaluate(el=>el.inert), true);
+    await page.context().setOffline(false);
+    await page.locator('#connectionWarning').waitFor({state:'hidden'});
+    await page.locator('#sharedList').getByText('Fictional browser test handover · 0 ml', {exact:true}).waitFor();
+    await page.locator('#sharedEdit textarea[name=notes]').click();
+    // Advance browser time without waiting fifteen real minutes.
+    await page.clock.fastForward(14 * 60 * 1000 + 1000);
+    await page.getByRole('button', {name:'Stay signed in'}).waitFor();
+    await page.getByRole('button', {name:'Stay signed in'}).click();
+    await page.getByRole('button', {name:'Stay signed in'}).waitFor({state:'hidden'});
+    await page.clock.fastForward(15 * 60 * 1000 + 1000);
+
+    await page.locator('#shared').waitFor({ state: 'hidden' });
+    await page.locator('#loginform').waitFor();
+  } finally {
+    await browser.close();
+  }
+});
+
+test('administrator session warns at nine minutes and expires at ten', async () => {
+  const { chromium } = await import('playwright-core');
+  const email = 'fictional-admin@example.test', password = 'emulator-only-password';
+  const response = await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-key', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({email,password,returnSecureToken:true}),
+  });
+  assert.ok(response.ok);
+  const {localId}=await response.json();
+  await env.withSecurityRulesDisabled(async ctx=>{
+    await setDoc(doc(ctx.firestore(),'users',localId),{role:'Administrator',active:true});
+  });
+  const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined});
+  try {
+    const page=await browser.newPage();
+    page.setDefaultTimeout(15000);
+    await page.clock.install();
+    await page.goto('http://127.0.0.1:5000/?emulator');
+    await page.locator('#loginform input[name=email]').fill(email);
+    await page.locator('#loginform input[name=password]').fill(password);
+    await page.locator('#loginform button').click();
+    await page.locator('#sharedEdit').waitFor();
+    await page.locator('#sharedEdit textarea[name=notes]').click();
+    await page.clock.fastForward(9*60*1000+1000);
+    await page.getByRole('button',{name:'Stay signed in'}).waitFor();
+    await page.clock.fastForward(60*1000);
+    await page.locator('#loginform').waitFor();
+    await page.locator('#shared').waitFor({state:'hidden'});
+  } finally { await browser.close(); }
+});
+
+test('MAR correction permissions and immutable original outcome', async () => {
+  const schedule = await assertSucceeds(addDoc(collection(dbFor(owner),'marSchedules'),{name:'Fictional test medication',dose:'Test dose',date:'2026-12-11',due:'12:00'}));
+  const initial = {actor:'carer',createdAt:serverTimestamp(),status:'Delayed',actual:'12:00',notes:'Fictional delay'};
+  const outcome = doc(dbFor('carer'),'marOutcomes',schedule.id);
+  await assertSucceeds(setDoc(outcome,initial));
+  await assertFails(setDoc(outcome,initial));
+  const correction = uid => ({target:schedule.id,actor:uid,createdAt:serverTimestamp(),status:'Given',actual:'12:30',notes:'Fictional follow-up',reason:'Delayed dose follow-up'});
+  for(const uid of ['carer','family','suspended','unknown']) {
+    await assertFails(addDoc(collection(dbFor(uid),'marCorrections'),correction(uid)));
+  }
+  await assertFails(addDoc(collection(dbFor('manager'),'marCorrections'),{...correction('manager'),reason:''}));
+  await assertFails(addDoc(collection(dbFor('manager'),'marCorrections'),correction('carer')));
+  const change = await assertSucceeds(addDoc(collection(dbFor('manager'),'marCorrections'),correction('manager')));
+  await assertFails(updateDoc(change,{status:'Omitted'}));
+  await assertFails(deleteDoc(doc(dbFor(owner),change.path)));
+  assert.equal((await getDoc(outcome)).data().status,'Delayed');
+  assert.equal((await getDoc(doc(dbFor('family'),change.path))).data().status,'Given');
+  await assertFails(getDoc(doc(dbFor('suspended'),change.path)));
+});
+
+test('recurring fictional doses retain independent outcomes', async () => {
+ const db=dbFor(owner);
+ const first=doc(collection(db,'marSchedules')), second=doc(collection(db,'marSchedules'));
+ await runTransaction(db,async tx=>{
+  tx.set(first,{name:'Fictional recurring test',dose:'Test dose',date:'2026-12-20',due:'09:00'});
+  tx.set(second,{name:'Fictional recurring test',dose:'Test dose',date:'2026-12-21',due:'09:00'});
+ });
+ const carer=dbFor('carer');
+ await setDoc(doc(carer,'marOutcomes',first.id),{actor:'carer',createdAt:serverTimestamp(),status:'Given',actual:'09:00',notes:''});
+ assert.equal((await getDoc(doc(carer,'marOutcomes',first.id))).data().status,'Given');
+ assert.equal((await getDoc(doc(carer,'marOutcomes',second.id))).exists(),false);
+});
+test('aborted recurring schedule transaction leaves no partial records', async()=>{
+ const db=dbFor(owner), first=doc(collection(db,'marSchedules')), second=doc(collection(db,'marSchedules'));
+ await assert.rejects(runTransaction(db,async tx=>{
+  tx.set(first,{name:'Fictional aborted batch',dose:'Test dose',date:'2026-12-22',due:'09:00'});
+  tx.set(second,{name:'Fictional aborted batch',dose:'Test dose',date:'2026-12-23',due:'09:00'});
+  throw Error('Simulated cancellation');
+ }),/Simulated cancellation/);
+ assert.equal((await getDoc(first)).exists(),false);
+ assert.equal((await getDoc(second)).exists(),false);
+});
+
+test('recurring schedule can be retried after a cancelled transaction', async()=>{
+ const db=dbFor(owner);
+ const refs=[doc(collection(db,'marSchedules')),doc(collection(db,'marSchedules'))];
+ const save=cancel=>runTransaction(db,async tx=>{
+  for(let i=0;i<refs.length;i++)tx.set(refs[i],{name:'Fictional retry test',dose:'Test dose',date:'2026-12-'+(26+i),due:'09:00'});
+  if(cancel)throw Error('Simulated cancellation');
+ });
+ await assert.rejects(save(true),/Simulated cancellation/);
+ for(const ref of refs)assert.equal((await getDoc(ref)).exists(),false);
+ await save(false);
+ for(let i=0;i<refs.length;i++){
+  const snap=await getDoc(refs[i]);
+  assert.equal(snap.exists(),true);
+  assert.equal(snap.data().date,'2026-12-'+(26+i));
+ }
+});
+
+test('simultaneous recurring schedule transactions retain one matching record',async()=>{
+ const db=dbFor(owner);
+ const ref=doc(db,'marSchedules','fictional-concurrent-test');
+ const save=()=>runTransaction(db,async tx=>{
+  if((await tx.get(ref)).exists())throw Error('Already scheduled');
+  tx.set(ref,{name:'Fictional concurrent test',dose:'Test dose',date:'2026-12-28',due:'09:00'});
+ });
+ const results=await Promise.allSettled([save(),save()]);
+ assert.equal(results.filter(x=>x.status==='fulfilled').length,1);
+ assert.equal(results.filter(x=>x.status==='rejected').length,1);
+ assert.equal((await getDoc(ref)).data().name,'Fictional concurrent test');
+});
+
+const prnFixture={name:'Fictional PRN',dose:'One fictional unit',instructions:'Fictional test only',intervalMinutes:60,periodMinutes:1440,maxDoses:4};
+async function prnSetup(id,changes={}){await assertSucceeds(setDoc(doc(dbFor(owner),'prnPrescriptions',id),{...prnFixture,...changes}));}
+function prnRecord(uid,id,changes={}){
+ const db=dbFor(uid),guard=doc(db,'prnGuards',id),event=doc(collection(db,'prnEvents'));
+ return runTransaction(db,async tx=>{
+  const old=await tx.get(guard);
+  tx.set(doc(db,'prnPrescriptions',id,'history',String(old.exists()?old.data().count+1:1)),{event:event.id,createdAt:serverTimestamp()});
+  tx.set(event,{prescription:id,actor:uid,createdAt:serverTimestamp(),reason:'Fictional symptom',...changes});
+  tx.set(guard,{lastAt:serverTimestamp(),event:event.id,count:old.exists()?old.data().count+1:1});
+ });
+}
+test('PRN first administration succeeds and immediate repeat is rejected',async()=>{
+ await prnSetup('prn-first');
+ await assertSucceeds(prnRecord('carer','prn-first'));
+ await assertFails(prnRecord('carer','prn-first'));
+ const g=await getDoc(doc(dbFor(owner),'prnGuards','prn-first'));
+ assert.equal(g.data().count,1);
+ const event=doc(dbFor(owner),'prnEvents',g.data().event);
+ await assertFails(updateDoc(event,{reason:'Changed'}));
+ await assertFails(deleteDoc(event));
+});
+test('PRN concurrent carers cannot both record a dose',async()=>{
+ await prnSetup('prn-race');
+ const result=await Promise.allSettled([prnRecord('carer','prn-race'),prnRecord('manager','prn-race')]);
+ assert.equal(result.filter(r=>r.status==='fulfilled').length,1);
+ assert.equal((await getDoc(doc(dbFor(owner),'prnGuards','prn-race'))).data().count,1);
+});
+test('PRN rolling allowance and minimum interval independently reject early doses',async()=>{
+ for(const [id,config,elapsed] of [['prn-allowance',{maxDoses:1},120],['prn-interval',{intervalMinutes:480},420]]){
+  await prnSetup(id,config);
+  await env.withSecurityRulesDisabled(async ctx=>{await setDoc(doc(ctx.firestore(),'prnGuards',id),{lastAt:new Date(Date.now()-elapsed*60000),count:1,event:'AAAAAAAAAAAAAAAAAAAA'});await setDoc(doc(ctx.firestore(),'prnPrescriptions',id,'history','1'),{createdAt:new Date(Date.now()-elapsed*60000),event:'AAAAAAAAAAAAAAAAAAAA'});});
+  await assertFails(prnRecord('carer',id));
+ }
+ await prnSetup('prn-eligible');
+ await env.withSecurityRulesDisabled(async ctx=>{await setDoc(doc(ctx.firestore(),'prnGuards','prn-eligible'),{lastAt:new Date(Date.now()-420*60000),count:1,event:'AAAAAAAAAAAAAAAAAAAA'});});
+ await assertSucceeds(prnRecord('carer','prn-eligible'));
+});
+test('PRN stopped prescriptions and unauthorised writes are rejected',async()=>{
+ await prnSetup('prn-stopped');
+ await assertSucceeds(setDoc(doc(dbFor(owner),'prnStops','prn-stopped'),{actor:owner,createdAt:serverTimestamp(),reason:'Fictional stop'}));
+ await assertFails(prnRecord('carer','prn-stopped'));
+ await prnSetup('prn-access');
+ for(const uid of ['family','suspended','unknown'])await assertFails(prnRecord(uid,'prn-access'));
+ await assertFails(setDoc(doc(dbFor('carer'),'prnPrescriptions','unauthorised'),prnFixture));
+ await assertFails(setDoc(doc(dbFor(owner),'prnPrescriptions','invalid'),{...prnFixture,maxDoses:0}));
+ await assertFails(prnRecord('carer','prn-access',{actor:'manager'}));
+ await assertFails(prnRecord('carer','prn-access',{reason:''}));
+ await assertFails(addDoc(collection(dbFor('carer'),'prnEvents'),{prescription:'prn-access',actor:'carer',createdAt:serverTimestamp(),reason:'Bypass attempt'}));
+ await assertSucceeds(prnRecord('carer','prn-access'));
+});
+
+test('PRN permits prescribed minimum interval before rolling allowance is exhausted',async()=>{await prnSetup('prn-flex');await env.withSecurityRulesDisabled(async ctx=>{await setDoc(doc(ctx.firestore(),'prnGuards','prn-flex'),{lastAt:new Date(Date.now()-120*60000),count:1,event:'AAAAAAAAAAAAAAAAAAAA'});});await assertSucceeds(prnRecord('carer','prn-flex'));});
+
+test('PRN rolling maximum blocks extra doses and permits only one after oldest expires',async()=>{
+ const id='prn-rolling-boundary';
+ await prnSetup(id,{maxDoses:3,intervalMinutes:60,periodMinutes:1440});
+ const seed=async ages=>env.withSecurityRulesDisabled(async ctx=>{
+  const db=ctx.firestore(),base=Date.now();
+  for(let i=0;i<ages.length;i++){
+   const event=String(i+1).padStart(20,'0'),createdAt=new Date(base-ages[i]*60000);
+   await setDoc(doc(db,'prnPrescriptions',id,'history',String(i+1)),{event,createdAt});
+   await setDoc(doc(db,'prnEvents',event),{prescription:id,actor:'carer',createdAt,reason:'Fictional seeded administration'});
+  }
+  await setDoc(doc(db,'prnGuards',id),{count:ages.length,lastAt:new Date(base-ages.at(-1)*60000),event:String(ages.length).padStart(20,'0')});
+ });
+ await seed([180,120]);
+ await assertSucceeds(prnRecord('carer',id));
+ await seed([240,180,120]);
+ await assertFails(prnRecord('carer',id));
+ assert.equal((await getDoc(doc(dbFor(owner),'prnGuards',id))).data().count,3);
+ await seed([1500,180,120]);
+ const results=await Promise.allSettled([prnRecord('carer',id),prnRecord('manager',id)]);
+ assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
+ assert.equal((await getDoc(doc(dbFor(owner),'prnGuards',id))).data().count,4);
+ await assertFails(prnRecord('carer',id));
+});
+
+const amendment = (changes={})=>({actor:owner,createdAt:serverTimestamp(),dose:'Fictional revised dose',instructions:'Fictional instructions',reason:'Fictional prescription source',...changes});
+async function amendmentFixture(id){
+ const db=dbFor(owner);
+ await assertSucceeds(setDoc(doc(db,'marSchedules',id),{name:'Fictional amendment test',dose:'Original fictional dose',date:'2026-12-28',due:'09:00'}));
+ return doc(db,'marChanges',id);
+}
+function amendAgain(p,changes={},archiveChanges={}){
+ const db=p.firestore;
+ return runTransaction(db,async tx=>{
+  const old=await tx.get(p);
+  const archive=doc(collection(p,'history'));
+  tx.set(archive,{...old.data(),...archiveChanges});
+  tx.set(p,amendment({...changes,archive:archive.id}));
+ });
+}
+test('repeat prescription amendments preserve exact immutable history',async()=>{
+ const p=await amendmentFixture('amend-history-test');
+ await assertSucceeds(setDoc(p,amendment()));
+ const first=(await getDoc(p)).data();
+ await assertSucceeds(amendAgain(p,{dose:'Second fictional dose'}));
+ const second=(await getDoc(p)).data();
+ await assertSucceeds(amendAgain(p,{dose:'Third fictional dose'}));
+ const history=await getDocs(collection(p,'history'));
+ assert.equal(history.size,2);
+ assert.deepEqual((await getDoc(doc(p,'history',second.archive))).data(),first);
+ const latest=(await getDoc(p)).data();
+ assert.deepEqual((await getDoc(doc(p,'history',latest.archive))).data(),second);
+ for(const row of history.docs){
+  await assertFails(updateDoc(row.ref,{reason:'Tampered'}));
+  await assertFails(deleteDoc(row.ref));
+ }
+ await assertFails(deleteDoc(p));
+ await assertFails(setDoc(p,amendment()));
+ await assertFails(amendAgain(p,{}, {dose:'Forged archive'}));
+ await assertFails(setDoc(doc(collection(p,'history')),first));
+ assert.equal((await getDoc(p)).data().dose,'Third fictional dose');
+});
+test('amendments reject unauthorised actors and invalid prescription details',async()=>{
+ const p=await amendmentFixture('amend-access-test');
+ for(const uid of ['carer','manager','admin','family','suspended','unknown',undefined]){
+  await assertFails(setDoc(doc(dbFor(uid),p.path),amendment({actor:uid||'unknown'})));
+ }
+ for(const changes of [{reason:''},{dose:''},{actor:'carer'},{createdAt:new Date(0)},{instructions:'x'.repeat(2001)}]){
+  await assertFails(setDoc(p,amendment(changes)));
+ }
+ await assertSucceeds(setDoc(p,amendment()));
+ await assertSucceeds(getDocs(collection(doc(dbFor('family'),p.path),'history')));
+ await assertFails(getDocs(collection(doc(dbFor('suspended'),p.path),'history')));
+});
+test('amendments cannot change administered or discontinued doses',async()=>{
+ for(const [id,kind] of [['amend-administered-test','outcome'],['amend-stopped-test','stop']]){
+  const p=await amendmentFixture(id);
+  await assertSucceeds(setDoc(p,amendment()));
+  await env.withSecurityRulesDisabled(async ctx=>{
+   await setDoc(doc(ctx.firestore(),kind==='outcome'?'marOutcomes':'marDiscontinuations',id),{actor:owner,createdAt:new Date(),reason:'Fictional fixture'});
+  });
+  await assertFails(amendAgain(p));
+  assert.equal((await getDocs(collection(p,'history'))).size,0);
+ }
+});
+
+test('four role browser access to fictional shared care records',async()=>{
+ const {chromium}=await import('playwright-core');
+ const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined});
+ try{
+  await prnSetup('gap',{name:'Fictional incomplete PRN'});
+  await env.withSecurityRulesDisabled(async ctx=>setDoc(doc(ctx.firestore(),'prnGuards','gap'),
+    {count:1,event:'AAAAAAAAAAAAAAAAAAAA',lastAt:new Date()}));
+  await prnSetup('rehearsal',{name:'Fictional rehearsal PRN'});
+  const legacy=doc(collection(dbFor(owner),'marSchedules'));
+  const modern=doc(collection(dbFor(owner),'marSchedules'));
+  const fixture={name:'Fictional legacy tablet',dose:'Test A',due:'08:30',date:'2030-01-02'};
+  await setDoc(legacy,fixture);
+  const stopped=await addDoc(collection(dbFor(owner),'marSchedules'),{...fixture,name:'Fictional discontinued'});
+  await setDoc(doc(dbFor(owner),'marDiscontinuations',stopped.id),{actor:owner,createdAt:serverTimestamp(),reason:'Fictional stop'});
+  await setDoc(modern,{...fixture,name:'Fictional current tablet',instructions:'Test <b>label</b>'});
+  const revised=doc(collection(dbFor(owner),'marSchedules'));
+  await setDoc(revised,{...fixture,name:'Fictional revised tablet',dose:'Superseded test dose'});
+  await setDoc(doc(dbFor(owner),'marChanges',revised.id),amendment());
+  const original=doc(dbFor('carer'),'marOutcomes',revised.id);
+  await setDoc(original,{actor:'carer',createdAt:serverTimestamp(),status:'Delayed',actual:'08:31',notes:'Fictional delay'});
+  for(const [i,role] of ['Administrator','Care Manager','Carer','Family'].entries()){
+   const email='fictional-role-'+i+'@example.test',password='emulator-only-role-password';
+   const response=await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-key',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password,returnSecureToken:true})});
+   assert.ok(response.ok);
+   const {localId}=await response.json();
+   await env.withSecurityRulesDisabled(async ctx=>setDoc(doc(ctx.firestore(),'users',localId),{role,active:true}));
+   const context=await browser.newContext({viewport:{width:390,height:844}});
+   try{
+    const page=await context.newPage();
+    page.setDefaultTimeout(15000);
+    await page.goto('http://127.0.0.1:5000/?emulator');
+    await page.locator('#loginform input[name=email]').fill(email);
+    await page.locator('#loginform input[name=password]').fill(password);
+    await page.locator('#loginform button').click();
+    await page.getByText('Signed in as '+role+'. Separate from legacy records and MAR.',{exact:true}).waitFor();
+    const prn=page.locator('article').filter({hasText:'Fictional rehearsal PRN'});
+    await prn.waitFor();
+    const gap=page.locator('article').filter({hasText:'Fictional incomplete PRN'});
+    await gap.getByText(/history incomplete/).waitFor();
+    assert.equal(await gap.locator('button').count(),0);
+    if(role==='Carer'){
+     const accept=dialog=>dialog.accept(dialog.type()==='prompt'?'Fictional reason':undefined);
+     page.on('dialog',accept);
+     await prn.getByRole('button',{name:'Record PRN administration'}).click();
+     await prn.getByText(/Last recorded .UK./).waitFor();
+     page.off('dialog',accept);
+     await page.locator('#addShift').click();
+     const note=page.locator('#sharedEdit');
+     assert.equal(await note.locator('select').inputValue(),'Concerns & handover');
+     await note.locator('textarea').fill('Fictional night handover <b>review</b>');
+     await note.locator('button').first().click();
+     await page.locator('#shiftNotes summary').click();
+     await page.locator('#shiftNotes').getByText(/Fictional night handover/).waitFor();
+     assert.match(await page.locator('#shiftNotes').textContent(),/Fictional night handover <b>review<.b>/);
+    }
+    if(role==='Family'){
+     assert.equal(await page.locator('#addShift').count(),0);
+     assert.equal(await prn.locator('button').count(),0);
+     assert.match(await prn.textContent(),/Fictional reason/);
+     assert.match(await page.locator('#shiftNotes').textContent(),/Fictional night handover <b>review<.b>/);
+     const originalDate=await page.locator('#sharedDate').inputValue();
+     await page.locator('#sharedDate').fill(fixture.date);
+     assert.doesNotMatch(await page.locator('#shiftNotes').textContent(),/Fictional night handover/);
+     await page.locator('#jumpMar').click();
+     assert.equal(await page.locator('#marDate').inputValue(),fixture.date);
+     await page.locator('#sharedDate').fill(originalDate);
+    }else await page.locator('#marDate').fill(fixture.date);
+    const rows=page.locator('#marRows');
+    await rows.getByText('Instructions: Test <b>label</b>',{exact:true}).waitFor();
+    assert.equal(await rows.locator('aside b').count(),0);
+    assert.match(await page.locator('#doseSummary').textContent(),/Discontinued: 1/);
+    assert.equal(await rows.locator('article').filter({hasText:'Fictional discontinued'}).locator('[data-dose]').count(),0);
+    const oldRow=rows.locator('article').filter({hasText:fixture.name});
+    await oldRow.waitFor();
+    const revisedRow=rows.locator('article').filter({hasText:'Fictional revised tablet'});
+    if(role==='Care Manager'){
+     const messages=[];
+     page.on('dialog',async dialog=>{messages.push(dialog.message());await dialog.accept();});
+     await revisedRow.locator('[data-correct]').click();
+     const form=page.locator('#marCorrection');
+     assert.match(await form.locator('h3').innerText(),/Fictional revised dose · 2030-01-02 at 08:30/);
+     assert.match(await form.locator('aside').innerText(),/Fictional instructions/);
+     await form.locator('select').selectOption('Given');
+     await form.locator('[name=actual]').fill('08:45');
+     await form.locator('[name=notes]').fill('Fictional follow-up');
+     await form.locator('[name=reason]').fill('   ');
+     await form.locator('button').click();
+     assert.match(messages[0],/reason for the correction/);
+     await form.locator('[name=reason]').fill('Fictional delay resolved');
+     await form.locator('button').click();
+     assert.match(messages[1],/Given at 08:45.*Fictional revised dose.*08:30/);
+     await revisedRow.locator('p').first().filter({hasText:'Fictional follow-up'}).waitFor();
+     assert.equal((await getDoc(original)).data().status,'Delayed');
+    }
+    if(role==='Family'){
+     assert.match(await revisedRow.textContent(),/Fictional follow-up/);
+     assert.match(await revisedRow.textContent(),/Fictional delay/);
+    }
+    if(role==='Carer'){
+     page.on('dialog',dialog=>dialog.accept());
+     await oldRow.locator('[data-dose]').click();
+     await page.locator('#marOutcome select').selectOption('Refused');
+     await page.locator('#marOutcome textarea').fill('Fictional refusal');
+     await page.locator('#marOutcome button').click();
+     await oldRow.locator('details').waitFor({state:'attached'});
+     assert.equal(await oldRow.locator('[data-dose],[data-correct]').count(),0);
+     const recorded=await getDoc(doc(dbFor(owner),'marOutcomes',legacy.id));
+     assert.equal(recorded.data().actor,localId);
+     assert.equal(recorded.data().status,'Refused');
+    }
+    if(role==='Family'){
+     assert.match(await oldRow.textContent(),/Fictional refusal/);
+    }
+    if(role==='Family'){
+     await page.locator('#sharedList article').first().waitFor();
+     assert.equal(await page.locator('#sharedEdit').count(),0);
+     assert.equal(await page.locator('[data-dose],[data-correct],[data-change],[data-bulk-change]').count(),0);
+    }else{
+     const notes='Fictional role browser entry '+role;
+     await page.locator('#sharedEdit textarea[name=notes]').fill(notes);
+     await page.getByRole('button',{name:'Save entry',exact:true}).click();
+     await page.locator('#sharedList').getByText(notes+' · 0 ml',{exact:true}).waitFor();
+     const saved=await getDocs(shared(dbFor(localId)));
+     assert.ok(saved.docs.some(d=>d.data().notes===notes&&d.data().actor===localId));
+    }
+   }finally{await context.close();}
+  }
+ }finally{await browser.close();}
+});
+
+test('isolated fictional care database backup and restoration round trip',async()=>{
+ const {randomBytes}=await import('node:crypto');
+ const {encryptBackup,decryptBackup}=await import('../scripts/backup-crypto.mjs');
+ const isolated=await initializeTestEnvironment({projectId:'demo-val-care-restore',firestore:{rules:await readFile('firestore.rules','utf8')}});
+ try{
+  const key=randomBytes(32);
+  let rows;
+  await env.withSecurityRulesDisabled(async ctx=>{
+   const db=ctx.firestore(),ref=doc(db,'sharedCare','fictional-restore-source');
+   await setDoc(ref,entry('carer',{notes:'Fictional restoration sample'}));
+   const snap=await getDoc(ref),data=snap.data();
+   rows=[{id:snap.id,data:{...data,createdAt:{seconds:data.createdAt.seconds,nanoseconds:data.createdAt.nanoseconds}}}];
+  });
+  const recovered=decryptBackup(encryptBackup({version:1,rows},key),key);
+  const {Timestamp}=await import('firebase/firestore');
+  await isolated.withSecurityRulesDisabled(async ctx=>{
+   const db=ctx.firestore();
+   assert.equal((await getDocs(collection(db,'sharedCare'))).size,0);
+   for(const row of recovered.rows){
+    const {createdAt,...data}=row.data;
+    await setDoc(doc(db,'sharedCare',row.id),{...data,createdAt:new Timestamp(createdAt.seconds,createdAt.nanoseconds)});
+   }
+   const restored=await getDoc(doc(db,'sharedCare',rows[0].id));
+   const data=restored.data();
+   assert.deepEqual({...data,createdAt:{seconds:data.createdAt.seconds,nanoseconds:data.createdAt.nanoseconds}},rows[0].data);
+   await setDoc(doc(db,'users','restore-family'),{role:'Family',active:true});
+  });
+  const family=isolated.authenticatedContext('restore-family').firestore();
+  await assertSucceeds(getDoc(doc(family,'sharedCare',rows[0].id)));
+  await assertFails(updateDoc(doc(family,'sharedCare',rows[0].id),{notes:'Unauthorised edit'}));
+ }finally{await isolated.clearFirestore();await isolated.cleanup();}
+});
+
+test('fictional shared care synchronises across independent phone and tablet browser sessions',async()=>{
+ const {chromium}=await import('playwright-core');
+ const {randomUUID}=await import('node:crypto');
+ const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined});
+ try{
+  const pages=[],uids=[];
+  for(const [i,role] of ['Carer','Care Manager'].entries()){
+   const email='sync-'+randomUUID()+'@example.test',password='emulator-only-sync-password';
+   const response=await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-key',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password,returnSecureToken:true})});
+   assert.ok(response.ok);
+   const {localId}=await response.json();
+   await env.withSecurityRulesDisabled(async ctx=>setDoc(doc(ctx.firestore(),'users',localId),{role,active:true}));
+   const context=await browser.newContext({viewport:i?{width:1024,height:768}:{width:390,height:844}});
+   const page=await context.newPage();
+   page.setDefaultTimeout(15000);
+   await page.goto('http://127.0.0.1:5000/?emulator');
+   await page.locator('#loginform input[name=email]').fill(email);
+   await page.locator('#loginform input[name=password]').fill(password);
+   await page.locator('#loginform button').click();
+   await page.getByText('Signed in as '+role+'. Separate from legacy records and MAR.',{exact:true}).waitFor();
+   pages.push(page);uids.push(localId);
+  }
+  for(const i of [0,1]){
+   const notes='Fictional sync '+randomUUID();
+   await pages[i].locator('#sharedEdit textarea[name=notes]').fill(notes);
+   await pages[i].getByRole('button',{name:'Save entry',exact:true}).click();
+   for(const page of pages)await page.locator('#sharedList').getByText(notes+' · 0 ml',{exact:true}).waitFor();
+  }
+  const disconnected=pages[0],online=pages[1];
+  await disconnected.context().setOffline(true);
+  await disconnected.waitForFunction(()=>!navigator.onLine);
+  const notes='Fictional reconnect '+randomUUID();
+  await online.locator('#sharedEdit textarea[name=notes]').fill(notes);
+  await online.getByRole('button',{name:'Save entry',exact:true}).click();
+  await online.locator('#sharedList').getByText(notes+' · 0 ml',{exact:true}).waitFor();
+  await disconnected.context().setOffline(false);
+  await disconnected.waitForFunction(()=>navigator.onLine);
+  await disconnected.locator('#sharedList').getByText(notes+' · 0 ml',{exact:true}).waitFor({timeout:45000});
+  await disconnected.context().setOffline(true);
+  await disconnected.waitForFunction(()=>!navigator.onLine);
+  await env.withSecurityRulesDisabled(async ctx=>updateDoc(doc(ctx.firestore(),'users',uids[0]),{active:false}));
+  const restricted='Fictional post suspension '+randomUUID();
+  await online.locator('#sharedEdit textarea[name=notes]').fill(restricted);
+  await online.getByRole('button',{name:'Save entry',exact:true}).click();
+  await online.locator('#sharedList').getByText(restricted+' · 0 ml',{exact:true}).waitFor();
+  await disconnected.context().setOffline(false);
+  await disconnected.waitForFunction(()=>navigator.onLine);
+  await assertFails(getDocs(collection(dbFor(uids[0]),'sharedCare')));
+  await disconnected.locator('#sharedEdit').waitFor({state:'detached',timeout:45000});
+  await disconnected.locator('#sharedList article').first().waitFor({state:'detached'});
+  await disconnected.reload();
+  await disconnected.locator('#sharedEdit').waitFor({state:'detached'});
+  assert.equal(await disconnected.getByText(restricted+' · 0 ml',{exact:true}).count(),0);
+ }finally{await browser.close();}
+});
+
+test('privileged browser sessions expire after ten minutes and hide care records',async()=>{
+ const {chromium}=await import('playwright-core');
+ const {randomUUID}=await import('node:crypto');
+ const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined});
+ try{
+  for(const role of ['Administrator','Care Manager']){
+   const email='idle-'+randomUUID()+'@example.test',password='emulator-only-idle-password';
+   const response=await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-key',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password,returnSecureToken:true})});
+   assert.ok(response.ok);
+   const {localId}=await response.json();
+   await env.withSecurityRulesDisabled(async ctx=>setDoc(doc(ctx.firestore(),'users',localId),{role,active:true}));
+   const context=await browser.newContext();
+   try{
+    const page=await context.newPage();
+    page.setDefaultTimeout(15000);
+    await page.clock.install();
+    await page.goto('http://127.0.0.1:5000/?emulator');
+    await page.locator('#loginform input[name=email]').fill(email);
+    await page.locator('#loginform input[name=password]').fill(password);
+    await page.locator('#loginform button').click();
+    await page.getByText('Signed in as '+role+'. Separate from legacy records and MAR.',{exact:true}).waitFor();
+    const remaining=await page.evaluate(uid=>Number(sessionStorage.getItem('val-care-idle:'+uid))-Date.now(),localId);
+    assert.ok(remaining>590000&&remaining<=600000);
+    const deadline=await page.evaluate(uid=>sessionStorage.getItem('val-care-idle:'+uid),localId);
+    await page.clock.fastForward(120000);
+    await page.reload();
+    await page.getByText('Signed in as '+role+'. Separate from legacy records and MAR.',{exact:true}).waitFor();
+    assert.equal(await page.evaluate(uid=>sessionStorage.getItem('val-care-idle:'+uid),localId),deadline);
+    const afterReload=await page.evaluate(uid=>Number(sessionStorage.getItem('val-care-idle:'+uid))-Date.now(),localId);
+    await page.clock.fastForward(afterReload-30000);
+    await page.getByRole('button',{name:'Stay signed in'}).waitFor();
+    await page.getByRole('button',{name:'Stay signed in'}).click();
+    await page.getByRole('button',{name:'Stay signed in'}).waitFor({state:'hidden'});
+    // Simulate a background tab whose timers have not run while wall time advances.
+    const background=await context.newPage();
+    await background.goto('about:blank');
+    await background.bringToFront();
+    const expiry=await page.evaluate(uid=>Number(sessionStorage.getItem('val-care-idle:'+uid)),localId);
+    await page.clock.setSystemTime(expiry+1000);
+    await page.bringToFront();
+    // Explicit lifecycle event also covers headless browsers without native visibility transitions.
+    await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+    await page.locator('#loginform').waitFor({state:'visible'});
+    await background.close();
+    await page.locator('#sharedEdit').waitFor({state:'detached'});
+   }finally{await context.close();}
+  }
+ }finally{await browser.close();}
+});
+
+test('concurrent fictional shared care corrections retain both revisions and original',async()=>{
+ const original=await assertSucceeds(addDoc(shared(dbFor('carer')),entry('carer',{notes:'Fictional concurrent original'})));
+ const before=(await getDoc(original)).data();
+ const revisions=await Promise.all([
+  assertSucceeds(addDoc(shared(dbFor('carer')),entry('carer',{kind:'correction',target:original.id,reason:'Fictional correction A',fluid:150}))),
+  assertSucceeds(addDoc(shared(dbFor('manager')),entry('manager',{kind:'correction',target:original.id,reason:'Fictional correction B',fluid:200})))
+ ]);
+ assert.notEqual(revisions[0].id,revisions[1].id);
+ assert.deepEqual((await getDoc(original)).data(),before);
+ const rows=await getDocs(shared(dbFor('family')));
+ for(const [i,revision] of revisions.entries()){
+  const row=rows.docs.find(d=>d.id===revision.id);
+  assert.ok(row);
+  assert.equal(row.data().target,original.id);
+  assert.equal(row.data().actor,i?'manager':'carer');
+  await assertFails(deleteDoc(revision));
+  await assertFails(updateDoc(revision,{reason:'Tampered'}));
+ }
+});
+
+test('family browser displays multiple revision warning and full fictional audit history',async()=>{
+ const {chromium}=await import('playwright-core');
+ const {randomUUID}=await import('node:crypto');
+ const tag='Fictional review '+randomUUID();
+ const date=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/London',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+ const original=await addDoc(shared(dbFor('carer')),entry('carer',{date,notes:tag}));
+ for(const suffix of ['A','B'])await addDoc(shared(dbFor('carer')),entry('carer',{date,kind:'correction',target:original.id,notes:tag+' '+suffix,reason:'Fictional review '+suffix}));
+ const email='review-'+randomUUID()+'@example.test',password='emulator-only-review-password';
+ const response=await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-key',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password,returnSecureToken:true})});
+ assert.ok(response.ok);
+ const {localId}=await response.json();
+ await env.withSecurityRulesDisabled(async ctx=>setDoc(doc(ctx.firestore(),'users',localId),{role:'Family',active:true}));
+ const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined});
+ try{
+  const page=await browser.newPage();
+  page.setDefaultTimeout(15000);
+  await page.goto('http://127.0.0.1:5000/?emulator');
+  await page.locator('#loginform input[name=email]').fill(email);
+  await page.locator('#loginform input[name=password]').fill(password);
+  await page.locator('#loginform button').click();
+  await page.getByText('Signed in as Family. Separate from legacy records and MAR.',{exact:true}).waitFor();
+  const article=page.locator('#sharedList article').filter({hasText:tag});
+  await article.getByText('Multiple revisions — review required.',{exact:true}).waitFor();
+  const shift=page.locator('#shiftNotes');
+  assert.match(await shift.textContent(),/Multiple revisions/);
+  assert.ok((await shift.textContent()).includes(tag+' B'));
+  assert.ok(!(await shift.textContent()).includes(tag+' A'));
+  await article.getByText('Audit history (3)',{exact:true}).click();
+  for(const notes of [tag,tag+' A',tag+' B'])await article.locator('details p').filter({hasText:notes}).first().waitFor();
+  assert.equal(await article.locator('details p').count(),3);
+  const care=shared(dbFor('carer'));
+  const drinkDate='2031-02-17';
+  const drink=await addDoc(care,entry('carer',{date:drinkDate,notes:'Fictional tea'}));
+  await addDoc(care,entry('carer',{date:drinkDate,kind:'correction',target:drink.id,reason:'Measured again',fluid:90,notes:'Corrected tea'}));
+  await page.locator('#sharedDate').fill(drinkDate);
+  await shift.locator('summary').click();
+  await shift.getByText('90 ml at 12:00',{exact:true}).waitFor();
+  assert.equal(await page.locator('#sharedSummary .metric').first().textContent(),'90 ml');
+  await addDoc(care,entry('carer',{date:drinkDate,kind:'void',target:drink.id,reason:'Duplicate',notes:'Removed tea'}));
+  await shift.getByText('No volume recorded.',{exact:true}).waitFor();
+  assert.doesNotMatch(await shift.textContent(),/tea/);
+  assert.equal(await page.locator('#sharedSummary .metric').first().textContent(),'0 ml');
+  await page.locator('#sharedDate').fill(date);
+  assert.equal(await article.locator('button').count(),0);
+ }finally{await browser.close();}
+});
+
+test('phone and tablet handover preserves drafts and shows a saved observation on the selected date',async()=>{
+ const {chromium}=await import('playwright-core');
+ const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined});
+ try{
+  const email='fictional-shift@example.test',password='emulator-only-shift';
+  const result=await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-key',{
+   method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password,returnSecureToken:true})});
+  assert.ok(result.ok);
+  const {localId}=await result.json();
+  await env.withSecurityRulesDisabled(async ctx=>setDoc(doc(ctx.firestore(),'users',localId),{role:'Carer',active:true}));
+  const page=await browser.newPage({viewport:{width:360,height:800},hasTouch:true});
+  page.setDefaultTimeout(12000);
+  await page.goto('http://127.0.0.1:5000/?emulator');
+  await page.locator('#loginform input[name=email]').fill(email);
+  await page.locator('#loginform input[name=password]').fill(password);
+  await page.locator('#loginform button').click();
+  const form=page.locator('#sharedEdit'),note=form.locator('[name=notes]');
+  await form.locator('select').selectOption({label:'Health & wellbeing'});
+  await note.fill('Fictional evening observation');
+  await page.locator('#sharedDate').fill('2031-01-09');
+  page.once('dialog',d=>d.dismiss());
+  await page.locator('#addShift').tap();
+  assert.equal(await note.inputValue(),'Fictional evening observation');
+  await form.locator('[name=date]').fill('2031-01-09');
+  await form.locator('[name=time]').fill('21:15');
+  await form.locator('[name=fluid]').fill('100');
+  const alerts=[];
+  page.once('dialog',async d=>{alerts.push(d.message());await d.accept();});
+  await form.locator('button').first().tap();
+  assert.match(alerts[0],/Food & drink/);
+  assert.equal(await note.inputValue(),'Fictional evening observation');
+  await form.locator('[name=fluid]').fill('0');
+  await form.locator('button').first().tap();
+  const shift=page.locator('#shiftNotes');
+  await shift.locator('summary').tap();
+  await shift.getByText(/Fictional evening observation/).waitFor();
+  for(const width of [360,768]){
+   await page.setViewportSize({width,height:800});
+   assert.ok(await page.locator('#sharedSummary').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  }
+  await page.locator('#addShift').tap();
+  assert.equal(await form.locator('[name=date]').inputValue(),'2031-01-09');
+  await note.fill('Fictional morning visit requested');
+  await form.locator('button').first().tap();
+  await shift.getByText(/Fictional morning visit requested/).waitFor();
+  await page.reload();
+  await page.locator('#sharedDate').fill('2031-01-09');
+  await shift.locator('summary').tap();
+  await shift.getByText(/Fictional morning visit requested/).waitFor();
+  assert.match(await shift.innerText(),/21:15/);
+ }finally{await browser.close();}
+});

@@ -1,0 +1,241 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function owner() {
+      return request.auth != null && request.auth.uid == 'KXf54fJkK7OIdUtRZUFQY1RmHQo1';
+    }
+
+    function role() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+
+    function activeMember() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.active == true
+        && role() in ['Administrator', 'Care Manager', 'Carer', 'Family'];
+    }
+
+    function writer() {
+      return owner() || (activeMember() && role() in ['Administrator', 'Care Manager', 'Carer']);
+    }
+
+    function supervisor() {
+      return owner() || (activeMember() && role() in ['Administrator', 'Care Manager']);
+    }
+
+    match /beta/logbook {
+      allow read, create, update: if owner();
+    }
+
+    match /users/{uid} {
+      allow read: if owner() || (request.auth != null && request.auth.uid == uid);
+      allow create, update: if owner();
+    }
+
+    match /displayNames/{uid} {
+      allow read: if owner() || activeMember();
+      allow create, update: if owner()
+        && request.resource.data.keys().hasOnly(['name'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 100;
+    }
+
+    match /pilotAccess/{id} {
+      allow get: if owner() || activeMember();
+      allow list, create, update: if owner();
+    }
+
+    // Fictional shared MAR pilot: schedules managed by owner only.
+    match /marSchedules/{id} {
+      allow read: if owner() || activeMember();
+      allow create: if owner()
+        && request.resource.data.keys().hasOnly(['name','dose','date','due','instructions'])
+        && (!('instructions' in request.resource.data) || (request.resource.data.instructions is string && request.resource.data.instructions.size() <= 2000))
+        && request.resource.data.keys().hasAll(['name','dose','date','due'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 200
+        && request.resource.data.dose is string
+        && request.resource.data.dose.size() > 0
+        && request.resource.data.dose.size() <= 200
+        && request.resource.data.date is string
+        && request.resource.data.date.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+        && request.resource.data.due is string
+        && request.resource.data.due.matches('([01][0-9]|2[0-3]):[0-5][0-9]');
+    }
+    // Immutable replacement details for a pending dose.
+    match /marChanges/{id} {
+      allow read: if owner() || activeMember();
+      function validChange() { return owner()
+        && exists(/databases/$(database)/documents/marSchedules/$(id))
+        && !existsAfter(/databases/$(database)/documents/marOutcomes/$(id))
+        && !existsAfter(/databases/$(database)/documents/marDiscontinuations/$(id))
+        && request.resource.data.keys().hasAll(['actor','createdAt','reason','dose','instructions'])
+        && request.resource.data.keys().hasOnly(['actor','createdAt','reason','dose','instructions','archive'])
+        && request.resource.data.actor == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.reason is string && request.resource.data.reason.size() > 0 && request.resource.data.reason.size() <= 1000
+        && request.resource.data.dose is string && request.resource.data.dose.size() > 0 && request.resource.data.dose.size() <= 200
+        && request.resource.data.instructions is string && request.resource.data.instructions.size() <= 2000; }
+      allow create: if validChange() && !('archive' in request.resource.data);
+      allow update: if validChange() && request.resource.data.archive is string
+        && request.resource.data.archive.matches('[A-Za-z0-9]{20}')
+        && !exists(/databases/$(database)/documents/marChanges/$(id)/history/$(request.resource.data.archive))
+        && getAfter(/databases/$(database)/documents/marChanges/$(id)/history/$(request.resource.data.archive)).data == resource.data;
+    }
+    match /marChanges/{id}/history/{archive} {
+      allow read: if owner() || activeMember();
+      allow create: if owner()
+        && request.resource.data == get(/databases/$(database)/documents/marChanges/$(id)).data
+        && getAfter(/databases/$(database)/documents/marChanges/$(id)).data.archive == archive
+        && getAfter(/databases/$(database)/documents/marChanges/$(id)).data.createdAt == request.time;
+    }
+    // Immutable cancellation of an individual scheduled dose.
+    match /marDiscontinuations/{id} {
+      allow read: if owner() || activeMember();
+      allow create: if owner()
+        && exists(/databases/$(database)/documents/marSchedules/$(id))
+        && !existsAfter(/databases/$(database)/documents/marOutcomes/$(id))
+        && request.resource.data.keys().hasOnly(['actor','createdAt','reason'])
+        && request.resource.data.keys().hasAll(['actor','createdAt','reason'])
+        && request.resource.data.actor == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() > 0
+        && request.resource.data.reason.size() <= 1000;
+    }
+    // One immutable initial outcome per scheduled dose; corrections require
+    // a separate reviewed design before this pilot can be used in real care.
+    match /marOutcomes/{id} {
+      allow read: if owner() || activeMember();
+      allow create: if writer()
+        && exists(/databases/$(database)/documents/marSchedules/$(id))
+        && !existsAfter(/databases/$(database)/documents/marDiscontinuations/$(id))
+        && request.resource.data.keys().hasOnly(['actor','createdAt','status','actual','notes'])
+        && request.resource.data.keys().hasAll(['actor','createdAt','status','actual','notes'])
+        && request.resource.data.actor == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.status in ['Given','Refused','Omitted','Delayed','Not required']
+        && request.resource.data.actual is string
+        && request.resource.data.actual.matches('([01][0-9]|2[0-3]):[0-5][0-9]')
+        && request.resource.data.notes is string
+        && request.resource.data.notes.size() <= 4000
+        && (request.resource.data.status == 'Given' || request.resource.data.notes.size() > 0);
+    }
+
+    // Append-only MAR corrections; never replace the original outcome.
+    match /marCorrections/{id} {
+      allow read: if owner() || activeMember();
+      allow create: if supervisor()
+        && request.resource.data.keys().hasAll(['target','actor','createdAt','status','actual','notes','reason'])
+        && request.resource.data.keys().hasOnly(['target','actor','createdAt','status','actual','notes','reason'])
+        && request.resource.data.target is string
+        && request.resource.data.target.matches('([A-Za-z0-9]{20}|scheduled-[a-f0-9]{64})')
+        && exists(/databases/$(database)/documents/marOutcomes/$(request.resource.data.target))
+        && request.resource.data.actor == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.status in ['Given','Refused','Omitted','Delayed','Not required']
+        && request.resource.data.actual is string
+        && request.resource.data.actual.matches('([01][0-9]|2[0-3]):[0-5][0-9]')
+        && request.resource.data.notes is string
+        && request.resource.data.notes.size() <= 4000
+        && (request.resource.data.status == 'Given' || request.resource.data.notes.size() > 0)
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() > 0
+        && request.resource.data.reason.size() <= 1000;
+    }
+
+    // PRN fixed-dose pilot: conservative rolling allowance via enforced spacing.
+    match /prnPrescriptions/{id} {
+      allow read: if owner() || activeMember();
+      allow create: if owner()
+        && request.resource.data.keys().hasAll(['name','dose','instructions','intervalMinutes','periodMinutes','maxDoses'])
+        && request.resource.data.keys().hasOnly(['name','dose','instructions','intervalMinutes','periodMinutes','maxDoses'])
+        && request.resource.data.name is string && request.resource.data.name.size() > 0
+        && request.resource.data.dose is string && request.resource.data.dose.size() > 0
+        && request.resource.data.instructions is string && request.resource.data.instructions.size() > 0
+        && request.resource.data.intervalMinutes is int && request.resource.data.intervalMinutes > 0
+        && request.resource.data.periodMinutes is int && request.resource.data.periodMinutes > 0 && request.resource.data.periodMinutes <= 10080
+        && request.resource.data.maxDoses is int && request.resource.data.maxDoses > 0 && request.resource.data.maxDoses <= 100
+        ;
+    }
+    match /prnStops/{id} {
+      allow read: if owner() || activeMember();
+      allow create: if owner() && request.resource.data.keys().hasOnly(['actor','createdAt','reason'])
+        && request.resource.data.actor == request.auth.uid && request.resource.data.createdAt == request.time
+        && request.resource.data.reason is string && request.resource.data.reason.size() > 0;
+    }
+    match /prnGuards/{id} {
+      function prescription() { return get(/databases/$(database)/documents/prnPrescriptions/$(id)).data; }
+      function validGuard() {
+        let d = request.resource.data;
+        let p = prescription();
+        return writer() && !existsAfter(/databases/$(database)/documents/prnStops/$(id))
+          && d.keys().hasOnly(['lastAt','event','count'])
+          && d.lastAt == request.time && d.event is string && d.event.matches('[A-Za-z0-9]{20}')
+          && d.count is int
+          && !exists(/databases/$(database)/documents/prnEvents/$(d.event))
+          && getAfter(/databases/$(database)/documents/prnEvents/$(d.event)).data.prescription == id
+          && getAfter(/databases/$(database)/documents/prnPrescriptions/$(id)/history/$(string(d.count))).data.event == d.event;
+      }
+      allow read: if owner() || activeMember();
+      allow create: if validGuard() && request.resource.data.count == 1;
+      allow update: if validGuard()
+        && request.resource.data.count == resource.data.count + 1
+        && request.time >= resource.data.lastAt + duration.value(prescription().intervalMinutes,'m')
+        && (resource.data.count < prescription().maxDoses
+          || request.time >= get(/databases/$(database)/documents/prnPrescriptions/$(id)/history/$(string(resource.data.count - prescription().maxDoses + 1))).data.createdAt + duration.value(prescription().periodMinutes,'m'));
+    }
+    match /prnPrescriptions/{id}/history/{sequence} {
+      allow read: if owner() || activeMember();
+      allow create: if writer()
+        && request.resource.data.keys().hasOnly(['event','createdAt'])
+        && request.resource.data.createdAt == request.time
+        && getAfter(/databases/$(database)/documents/prnGuards/$(id)).data.lastAt == request.time
+        && string(getAfter(/databases/$(database)/documents/prnGuards/$(id)).data.count) == sequence
+        && getAfter(/databases/$(database)/documents/prnGuards/$(id)).data.event == request.resource.data.event;
+    }
+    match /prnEvents/{id} {
+      allow read: if owner() || activeMember();
+      allow create: if writer()
+        && request.resource.data.keys().hasOnly(['prescription','actor','createdAt','reason'])
+        && request.resource.data.actor == request.auth.uid && request.resource.data.createdAt == request.time
+        && request.resource.data.reason is string && request.resource.data.reason.size() > 0 && request.resource.data.reason.size() <= 2000
+        && request.resource.data.prescription is string
+        && getAfter(/databases/$(database)/documents/prnGuards/$(request.resource.data.prescription)).data.event == id
+        && getAfter(/databases/$(database)/documents/prnGuards/$(request.resource.data.prescription)).data.lastAt == request.time;
+    }
+
+    match /sharedCare/{id} {
+      function validEntry(entry) {
+        return entry.keys().hasAll(['kind','target','actor','createdAt','date','time','category','notes','reason','fluid'])
+          && entry.keys().hasOnly(['kind','target','actor','createdAt','date','time','category','notes','reason','fluid'])
+          && entry.actor == request.auth.uid && entry.createdAt == request.time
+          && entry.date is string && entry.date.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+          && entry.time is string && entry.time.matches('([01][0-9]|2[0-3]):[0-5][0-9]')
+          && entry.category in ['Personal care','Food & drink','Toileting','Health & wellbeing','Mobility','Sleep','Activities & visits','Concerns & handover']
+          && entry.notes is string && entry.notes.matches('[\\s\\S]*\\S[\\s\\S]*') && entry.notes.size() <= 4000
+          && entry.reason is string && entry.reason.size() <= 1000
+          && entry.fluid is int && entry.fluid >= 0 && entry.fluid <= 5000
+          && (entry.category == 'Food & drink' || entry.fluid == 0);
+      }
+
+      function validChange(entry) {
+        return entry.kind in ['correction', 'void']
+          && entry.target is string && entry.target.matches('[A-Za-z0-9]{20}')
+          && entry.reason.matches('[\\s\\S]*\\S[\\s\\S]*')
+          && exists(/databases/$(database)/documents/sharedCare/$(entry.target))
+          && get(/databases/$(database)/documents/sharedCare/$(entry.target)).data.kind == 'entry'
+          && (supervisor() || get(/databases/$(database)/documents/sharedCare/$(entry.target)).data.actor == request.auth.uid);
+      }
+
+      allow read: if owner() || activeMember();
+      allow create: if writer() && validEntry(request.resource.data) && (
+        (request.resource.data.kind == 'entry' && request.resource.data.target == '' && request.resource.data.reason == '')
+        || validChange(request.resource.data)
+      );
+    }
+  }
+}

@@ -1,0 +1,12 @@
+node_modules/
+hosting/
+.firebase/
+firebase-debug.log
+firestore-debug.log
+# Local backup material
+*.age
+*.enc
+*.key
+val-care-*token.json
+val-care-credentials.json
+client_secret_*.json
