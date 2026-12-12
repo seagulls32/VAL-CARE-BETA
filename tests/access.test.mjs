@@ -115,6 +115,7 @@ test('browser saves fictional care, blocks offline controls, reconnects and expi
     await page.context().setOffline(false);
     await page.locator('#connectionWarning').waitFor({state:'hidden'});
     await page.locator('#sharedList').getByText('Fictional browser test handover · 0 ml', {exact:true}).waitFor();
+    await page.locator('#quick').getByText('Write').click();
     await page.locator('#sharedEdit textarea[name=notes]').click();
     // Advance browser time without waiting fifteen real minutes.
     await page.clock.fastForward(14 * 60 * 1000 + 1000);
@@ -152,6 +153,7 @@ test('administrator session warns at nine minutes and expires at ten', async () 
     await page.locator('#loginform input[name=password]').fill(password);
     await page.locator('#loginform button').click();
     await page.locator('#sharedEdit').waitFor();
+    await page.locator('#quick').getByText('Write').click();
     await page.locator('#sharedEdit textarea[name=notes]').click();
     await page.clock.fastForward(9*60*1000+1000);
     await page.getByRole('button',{name:'Stay signed in'}).waitFor();
@@ -493,6 +495,7 @@ test('four role browser access to fictional shared care records',async()=>{
      assert.equal(await page.locator('[data-dose],[data-correct],[data-change],[data-bulk-change]').count(),0);
     }else{
      const notes='Fictional role browser entry '+role;
+     await page.locator('#quick').getByText('Write').click();
      await page.locator('#sharedEdit textarea[name=notes]').fill(notes);
      await page.getByRole('button',{name:'Save entry',exact:true}).click();
      await page.locator('#sharedList').getByText(notes+' · 0 ml',{exact:true}).waitFor();
@@ -569,6 +572,7 @@ test('fictional shared care synchronises across independent phone and tablet bro
   await disconnected.context().setOffline(true);
   await disconnected.waitForFunction(()=>!navigator.onLine);
   const notes='Fictional reconnect '+randomUUID();
+  await online.locator('#quick').getByText('Write').click();
   await online.locator('#sharedEdit textarea[name=notes]').fill(notes);
   await online.getByRole('button',{name:'Save entry',exact:true}).click();
   await online.locator('#sharedList').getByText(notes+' · 0 ml',{exact:true}).waitFor();
@@ -579,6 +583,7 @@ test('fictional shared care synchronises across independent phone and tablet bro
   await disconnected.waitForFunction(()=>!navigator.onLine);
   await env.withSecurityRulesDisabled(async ctx=>updateDoc(doc(ctx.firestore(),'users',uids[0]),{active:false}));
   const restricted='Fictional post suspension '+randomUUID();
+  await online.locator('#quick').getByText('Write').click();
   await online.locator('#sharedEdit textarea[name=notes]').fill(restricted);
   await online.getByRole('button',{name:'Save entry',exact:true}).click();
   await online.locator('#sharedList').getByText(restricted+' · 0 ml',{exact:true}).waitFor();
@@ -701,6 +706,8 @@ test('family browser displays multiple revision warning and full fictional audit
   await shift.locator('summary').click();
   await shift.getByText('90 ml at 12:00',{exact:true}).waitFor();
   assert.equal(await page.locator('#sharedSummary .metric').first().textContent(),'90 ml');
+  await page.locator('#jumpDrink').click();
+  assert.ok(await page.locator('#sharedList [data-drink=true]').evaluate(el=>el.getBoundingClientRect().top<innerHeight));
   await addDoc(care,entry('carer',{date:drinkDate,kind:'void',target:drink.id,reason:'Duplicate',notes:'Removed tea'}));
   await shift.getByText('No volume recorded.',{exact:true}).waitFor();
   assert.doesNotMatch(await shift.textContent(),/tea/);
@@ -735,7 +742,14 @@ test('phone and tablet handover preserves drafts and shows a saved observation o
   assert.equal(await note.inputValue(),'Fictional evening observation');
   await form.locator('[name=date]').fill('2031-01-09');
   await form.locator('[name=time]').fill('21:15');
+  assert.ok(await form.locator('[name=fluid]').isHidden());
+  for(const label of ['MAR','PRN','Notes','Write']){
+   await page.locator('#quick').getByText(label,{exact:true}).tap();
+   assert.equal(await note.inputValue(),'Fictional evening observation');
+  }
+  await form.locator('select').selectOption({label:'Food & drink'});
   await form.locator('[name=fluid]').fill('100');
+  await form.locator('select').selectOption({label:'Health & wellbeing'});
   const alerts=[];
   page.once('dialog',async d=>{alerts.push(d.message());await d.accept();});
   await form.locator('button').first().tap();
@@ -746,8 +760,12 @@ test('phone and tablet handover preserves drafts and shows a saved observation o
   const shift=page.locator('#shiftNotes');
   await shift.locator('summary').tap();
   await shift.getByText(/Fictional evening observation/).waitFor();
+  await page.locator('#newNote').waitFor();
+  assert.ok(await form.isHidden());
+  assert.match(await page.locator('#savedNote').textContent(),/Saved/);
   for(const width of [360,768]){
    await page.setViewportSize({width,height:800});
+   assert.ok(await page.locator('#quick').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
    assert.ok(await page.locator('#sharedSummary').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
   }
   await page.locator('#addShift').tap();
