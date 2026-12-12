@@ -118,6 +118,7 @@ function shiftNotes(daily){
 function drawEntries(){if(!live()||!serverReady)return;sharedRecords=entries.filter(x=>x.kind==='entry').map(x=>{const revisions=entries.filter(y=>y.target===x.id),latest=revisions[0]||x;return {...latest,voided:latest.kind==='void',multiple:revisions.length>1};});sharedAudit=entries.map(x=>({who:x.actor,actor:x.actor,action:({entry:'New entry',correction:'Correction',void:'Void'})[x.kind]||x.kind,timestamp:x.createdAt?.toMillis()||0,when:x.createdAt?.toDate().toLocaleString('en-GB',{timeZone:'Europe/London'})||'',detail:JSON.stringify({after:x})}));if(data&&['Audit','Overview'].includes(tab))render();$('sharedStatus').textContent='Server connected';if(writable&&!$('sharedEdit'))form();const daily=sharedRecords.filter(x=>x.date===sharedDay&&!x.voided);$('sharedSummary').innerHTML=`<h3>Shared daily overview</h3><label>Record date<input id=sharedDate type=date value="${E(sharedDay)}"></label><div class=grid><div>Shared fluids<div class=metric>${daily.reduce((n,x)=>n+Number(x.fluid||0),0)} ml</div></div><div>Shared care entries<div class=metric>${daily.length}</div></div></div><small>Shared records only; legacy records and medication are not included.</small>${shiftNotes(daily)}
 <button type=button id=jumpMar>Review MAR for this date</button>
 ${writable?'<button type=button id=addShift>Add handover note</button>':''}`;
+$('jumpMar').disabled=!$('marDate');
 $('jumpMar').onclick=()=>{
  const date=$('marDate');
  if(!date){alert('Medication records are awaiting server confirmation.');return;}
@@ -138,7 +139,18 @@ if(writable)$('addShift').onclick=()=>{
 $('sharedDate').onchange=e=>{if(e.target.value){sharedDay=e.target.value;drawEntries();}};const list=$('sharedList');list.innerHTML=entries.filter(x=>x.kind==='entry'&&(entries.find(y=>y.target===x.id)||x).date===sharedDay).map(x=>{const history=entries.filter(y=>y.target===x.id);const latest=history[0]||x;return `<article><b>${E(latest.category)} · ${E(latest.date)} ${E(latest.time)}</b><p>${E(latest.notes)} · ${E(latest.fluid)} ml</p><p>${latest.kind==='void'?'VOID — ':''}Recorded by: ${E(authorName(x.actor))}</p>${writable&&(supervisor||x.actor===user.uid)?`<button data-id="${E(x.id)}" data-kind=correction>Correct</button> <button data-id="${E(x.id)}" data-kind=void>Void</button>`:''}${history.length>1?'<p role="status"><strong>Multiple revisions — review required.</strong> Latest revision displayed; compare all revisions in the audit history.</p>':''}<details><summary>Audit history (${history.length+1})</summary>${[x,...history.slice().reverse()].map(y=>`<p>${E(y.kind)} · ${E(y.createdAt?.toDate().toLocaleString('en-GB')||'Pending')} · ${E(authorName(y.actor))}<br>${E(y.date)} ${E(y.time)} · ${E(y.category)} · ${E(y.notes)} · ${E(y.fluid)} ml<br>${E(y.reason)}</p>`).join('')}</details></article>`}).join('')||'<p>No shared entries yet.</p>';list.querySelectorAll('button').forEach(b=>b.onclick=()=>{const original=entries.find(x=>x.id===b.dataset.id),latest=entries.find(x=>x.target===original.id)||original;form(b.dataset.kind,{...latest,id:original.id});});}
 }
 
+function medicationUnavailable(panel,section,errors){
+ const alert=document.createElement('aside');
+ alert.setAttribute('role','alert');
+ const denied=errors.some(code=>code==='permission-denied');
+ const reason=denied?'Access denied. Ask the administrator to check your role and the Firestore rules.':
+  errors.includes('unauthenticated')?'Session expired. Sign out and sign back in.':
+  'Unable to load all medication records. Check your connection and reload.';
+ alert.textContent=section+' — '+reason+' Recording is disabled.';
+ panel.append(alert);
+}
 function openPrn(panel,user,role,live){
+ const errors=[];
  let rows=[[],[],[],[]],ready=[false,false,false,false],busy=false;
  const active=()=>live()&&!idleExpired&&navigator.onLine&&ready.every(Boolean)&&!busy;
  const owner=user.uid===ownerUid;
@@ -146,6 +158,7 @@ function openPrn(panel,user,role,live){
  function draw(){
   if(!live())return;
   panel.innerHTML='<h3>PRN medication — fictional pilot only</h3><p>Fixed doses only. Check the prescription and all other medication records before administration. This pilot is not approved for real care.</p>';
+  if(errors.length){medicationUnavailable(panel,'PRN',errors);return;}
   if(!ready.every(Boolean)){panel.append('Awaiting server confirmation');return;}
   const [prescriptions,guards,events,stops]=rows;
   for(const p of prescriptions){
@@ -165,15 +178,19 @@ function openPrn(panel,user,role,live){
   }
   if(owner){const b=document.createElement('button');b.textContent='Add fictional PRN prescription';b.disabled=!active();panel.append(b);b.onclick=()=>{if(!active())return;const name=prompt('Medication name:')?.trim(),dose=prompt('Fixed prescribed dose:')?.trim(),instructions=prompt('Prescribed indications and instructions:')?.trim();if(!name||!dose||!instructions)return;const intervalMinutes=Number(prompt('Minimum interval in minutes:')),periodMinutes=Number(prompt('Allowance period in minutes:')),maxDoses=Number(prompt('Maximum number of fixed doses in that period:'));if(![intervalMinutes,periodMinutes,maxDoses].every(n=>Number.isInteger(n)&&n>0)||periodMinutes>10080||maxDoses>100){alert('Unsupported prescription limits');return;}if(!confirm('Add fictional fixed-dose prescription?'))return;save(async()=>{const bytes=new TextEncoder().encode(name.toLowerCase());const hash=await crypto.subtle.digest('SHA-256',bytes);const id=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');await runTransaction(db,async tx=>{const p=doc(db,'prnPrescriptions',id);if((await tx.get(p)).exists())throw Error('Matching PRN already exists');tx.set(p,{name,dose,instructions,intervalMinutes,periodMinutes,maxDoses});});});};}
  }
- const stops=['prnPrescriptions','prnGuards','prnEvents','prnStops'].map((name,i)=>onSnapshot(collection(db,name),{includeMetadataChanges:true},snap=>{if(!live())return;ready[i]=!snap.metadata.fromCache;rows[i]=ready[i]?snap.docs.filter(d=>!d.metadata.hasPendingWrites).map(d=>({...d.data(),id:d.id})):[];draw();},()=>{ready[i]=false;draw();}));
+ const stops=['prnPrescriptions','prnGuards','prnEvents','prnStops'].map((name,i)=>onSnapshot(collection(db,name),{includeMetadataChanges:true},snap=>{if(!live())return;ready[i]=!snap.metadata.fromCache;rows[i]=ready[i]?snap.docs.filter(d=>!d.metadata.hasPendingWrites).map(d=>({...d.data(),id:d.id})):[];draw();},error=>{if(!live())return;errors.push(error.code);ready[i]=false;rows[i]=[];draw();}));
  return ()=>{stops.forEach(fn=>fn());panel.remove();};
 }
 
 function openMar(user,role,live){
+ const errors=[];
  const panel=$('sharedMar');const prnPanel=document.createElement('section');panel.after(prnPanel);const stopPrn=openPrn(prnPanel,user,role,live);let schedules=[],outcomes=new Map(),corrections=[],discontinued=new Map(),changes=new Map(),ready=[false,false,false,false,false],selected=today(),saving=false;
  const writable=role!=='Family';
  function draw(){
   if(!live())return;
+  const jump=$('jumpMar');
+  if(jump)jump.disabled=!ready.every(Boolean);
+  if(errors.length){panel.replaceChildren();medicationUnavailable(panel,'Shared MAR',errors);return;}
   if(!ready.every(Boolean)){panel.textContent='Shared MAR — awaiting server confirmation';return;}
   panel.innerHTML='<h3>Shared MAR — fictional pilot</h3><p>Separate from legacy medication records. Corrections retain the original outcome. Delayed doses require supervisor follow-up.</p><label>Date<input id=marDate type=date></label><div id=marRows></div><div id=marInput></div>';
   $('marDate').value=selected;
@@ -253,7 +270,7 @@ function openMar(user,role,live){
   panel.querySelectorAll('[data-correct]').forEach(b=>b.onclick=()=>{const id=b.dataset.correct,x=schedules.find(x=>x.id===id),o=corrections.find(c=>c.target===id)||outcomes.get(id);if(!x||!o||saving)return;const dose=currentDose(x);$('marInput').innerHTML='<form id=marCorrection>'+doseHeading(dose)+'<label>Outcome<select name=status>'+opt(['Given','Refused','Omitted','Delayed','Not required'],o.status)+'</select></label><label>Actual time<input name=actual type=time required value="'+E(o.actual)+'"></label><label>Notes<textarea name=notes maxlength=4000>'+E(o.notes)+'</textarea></label><label>Reason for correction or follow-up<textarea name=reason required maxlength=1000></textarea></label><button>Confirm correction</button></form>';$('marCorrection').onsubmit=async e=>{e.preventDefault();if(!live()||!ready.every(Boolean)||!navigator.onLine||idleExpired||saving)return;const v=Object.fromEntries(new FormData(e.target));if(!v.reason.trim()){alert('Enter a reason for the correction.');return;}if(v.status!=='Given'&&!v.notes.trim()){alert('Enter a reason for this outcome in Notes.');return;}if(!confirm('Record revised outcome '+v.status+' at '+v.actual+' for '+doseSummary(dose)+'?'))return;saving=true;try{await addDoc(collection(db,'marCorrections'),{target:id,actor:user.uid,createdAt:serverTimestamp(),status:v.status,actual:v.actual,notes:v.notes.trim(),reason:v.reason.trim()});}catch(err){if(live())alert('Correction not saved: '+err.message);}finally{saving=false;if(live())draw();}};});
   if(user.uid===ownerUid){const form=document.createElement('form');form.innerHTML='<h3>Add fictional scheduled dose</h3><label>Medication<input name=name required maxlength=200></label><label>Dose<input name=dose required maxlength=200></label><label>Special administration instructions<textarea name=instructions maxlength=2000></textarea></label><label>Due time<input name=due type=time required></label><label>Repeat daily for (days)<input name=days type=number min=1 max=28 step=1 value=1 required></label><button>Add scheduled doses</button>';panel.append(form);form.onsubmit=async e=>{e.preventDefault();if(!live()||!ready.every(Boolean)||!navigator.onLine||idleExpired||saving)return;const v=Object.fromEntries(new FormData(form));const days=Number(v.days);if(!v.name.trim()||!v.dose.trim()||!Number.isInteger(days)||days<1||days>28)return;const dates=Array.from({length:days},(_,i)=>{const d=new Date(selected+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+i);return d.toISOString().slice(0,10);});if(schedules.some(x=>dates.includes(x.date)&&x.due===v.due&&x.name.trim().toLowerCase()===v.name.trim().toLowerCase())){alert('A matching medication and time already exists. Review the schedule before adding more doses.');return;}if(!confirm('Add '+days+' fictional scheduled dose(s), from '+dates[0]+' to '+dates[dates.length-1]+'?'))return;saving=true;try{const keys=await Promise.all(dates.map(async date=>{const bytes=new TextEncoder().encode(JSON.stringify([v.name.trim().toLowerCase(),date,v.due]));const hash=await crypto.subtle.digest('SHA-256',bytes);return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');}));const refs=keys.map(key=>doc(db,'marSchedules','scheduled-'+key));await runTransaction(db,async tx=>{const existing=await Promise.all(refs.map(p=>tx.get(p)));if(existing.some(s=>s.exists()))throw Error('Matching schedule already saved. Refresh and review existing doses.');for(let i=0;i<dates.length;i++)tx.set(refs[i],{name:v.name.trim(),dose:v.dose.trim(),date:dates[i],due:v.due,instructions:v.instructions.trim()});});}catch(err){if(live())alert('Schedule not saved: '+err.message);}finally{saving=false;if(live())draw();}};}
  }
- const stop=['marSchedules','marOutcomes','marCorrections','marDiscontinuations','marChanges'].map((name,i)=>onSnapshot(collection(db,name),{includeMetadataChanges:true},snap=>{if(!live())return;ready[i]=!snap.metadata.fromCache;const rows=ready[i]?snap.docs.filter(d=>!d.metadata.hasPendingWrites).map(d=>({...d.data(),id:d.id})):[];if(i===0)schedules=rows;else if(i===1)outcomes=new Map(rows.map(x=>[x.id,x]));else if(i===3)discontinued=new Map(rows.map(x=>[x.id,x]));else if(i===4)changes=new Map(rows.map(x=>[x.id,x]));else corrections=rows.sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0)||(b.createdAt?.nanoseconds||0)-(a.createdAt?.nanoseconds||0)||b.id.localeCompare(a.id));draw();},()=>{if(live()){ready[i]=false;draw();}}));
+ const stop=['marSchedules','marOutcomes','marCorrections','marDiscontinuations','marChanges'].map((name,i)=>onSnapshot(collection(db,name),{includeMetadataChanges:true},snap=>{if(!live())return;ready[i]=!snap.metadata.fromCache;const rows=ready[i]?snap.docs.filter(d=>!d.metadata.hasPendingWrites).map(d=>({...d.data(),id:d.id})):[];if(i===0)schedules=rows;else if(i===1)outcomes=new Map(rows.map(x=>[x.id,x]));else if(i===3)discontinued=new Map(rows.map(x=>[x.id,x]));else if(i===4)changes=new Map(rows.map(x=>[x.id,x]));else corrections=rows.sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0)||(b.createdAt?.nanoseconds||0)-(a.createdAt?.nanoseconds||0)||b.id.localeCompare(a.id));draw();},error=>{if(live()){errors.push(error.code);ready[i]=false;draw();}}));
  return ()=>{stop.forEach(fn=>fn());stopPrn();};
 }
 
