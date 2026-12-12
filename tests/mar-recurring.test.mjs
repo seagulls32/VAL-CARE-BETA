@@ -19,3 +19,15 @@ test('recurring schedule crosses month and year boundaries',()=>{
 test('calendar dates remain consecutive across UK clock change',()=>{
  assert.deepEqual(dates('2027-03-27',3),['2027-03-27','2027-03-28','2027-03-29']);
 });
+
+const duplicateSource=html.match(/if\((schedules\.some\(x=>dates\.includes\(x\.date\).*?)\)\)\{alert\('A matching medication/);
+assert.ok(duplicateSource,'Duplicate schedule check must exist');
+const duplicate=new Function('schedules','dates','v','return '+duplicateSource[1]+')');
+test('overlapping recurring medication detects matching name and time',()=>{
+ const existing=[{name:' Fictional A ',date:'2026-12-21',due:'09:00'}];
+ const period=dates('2026-12-20',3);
+ assert.equal(duplicate(existing,period,{name:'fictional a',due:'09:00'}),true);
+ assert.equal(duplicate(existing,period,{name:'Fictional A',due:'10:00'}),false);
+ assert.equal(duplicate(existing,period,{name:'Fictional B',due:'09:00'}),false);
+ assert.equal(duplicate(existing,dates('2026-12-24',2),{name:'Fictional A',due:'09:00'}),false);
+});
