@@ -371,3 +371,39 @@ test('amendments cannot change administered or discontinued doses',async()=>{
   assert.equal((await getDocs(collection(p,'history'))).size,0);
  }
 });
+
+test('four role browser access to fictional shared care records',async()=>{
+ const {chromium}=await import('playwright-core');
+ const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined});
+ try{
+  for(const [i,role] of ['Administrator','Care Manager','Carer','Family'].entries()){
+   const email='fictional-role-'+i+'@example.test',password='emulator-only-role-password';
+   const response=await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-key',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password,returnSecureToken:true})});
+   assert.ok(response.ok);
+   const {localId}=await response.json();
+   await env.withSecurityRulesDisabled(async ctx=>setDoc(doc(ctx.firestore(),'users',localId),{role,active:true}));
+   const context=await browser.newContext({viewport:{width:390,height:844}});
+   try{
+    const page=await context.newPage();
+    page.setDefaultTimeout(15000);
+    await page.goto('http://127.0.0.1:5000/?emulator');
+    await page.locator('#loginform input[name=email]').fill(email);
+    await page.locator('#loginform input[name=password]').fill(password);
+    await page.locator('#loginform button').click();
+    await page.getByText('Signed in as '+role+'. Separate from legacy records and MAR.',{exact:true}).waitFor();
+    if(role==='Family'){
+     await page.locator('#sharedList article').first().waitFor();
+     assert.equal(await page.locator('#sharedEdit').count(),0);
+     assert.equal(await page.locator('[data-dose],[data-correct],[data-change],[data-bulk-change]').count(),0);
+    }else{
+     const notes='Fictional role browser entry '+role;
+     await page.locator('#sharedEdit textarea[name=notes]').fill(notes);
+     await page.getByRole('button',{name:'Save entry',exact:true}).click();
+     await page.locator('#sharedList').getByText(notes+' · 0 ml',{exact:true}).waitFor();
+     const saved=await getDocs(shared(dbFor(localId)));
+     assert.ok(saved.docs.some(d=>d.data().notes===notes&&d.data().actor===localId));
+    }
+   }finally{await context.close();}
+  }
+ }finally{await browser.close();}
+});
