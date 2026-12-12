@@ -489,6 +489,8 @@ test('fictional shared care synchronises across independent phone and tablet bro
   await disconnected.context().setOffline(false);
   await disconnected.waitForFunction(()=>navigator.onLine);
   await assertFails(getDocs(collection(dbFor(uids[0]),'sharedCare')));
+  await disconnected.locator('#sharedEdit').waitFor({state:'detached',timeout:45000});
+  await disconnected.locator('#sharedList article').first().waitFor({state:'detached'});
   await disconnected.reload();
   await disconnected.locator('#sharedEdit').waitFor({state:'detached'});
   assert.equal(await disconnected.getByText(restricted+' · 0 ml',{exact:true}).count(),0);
