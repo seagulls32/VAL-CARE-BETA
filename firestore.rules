@@ -89,7 +89,7 @@ service cloud.firestore {
         && request.resource.data.keys().hasAll(['target','actor','createdAt','status','actual','notes','reason'])
         && request.resource.data.keys().hasOnly(['target','actor','createdAt','status','actual','notes','reason'])
         && request.resource.data.target is string
-        && request.resource.data.target.matches('[A-Za-z0-9]{20}')
+        && request.resource.data.target.matches('([A-Za-z0-9]{20}|scheduled-[a-f0-9]{64})')
         && exists(/databases/$(database)/documents/marOutcomes/$(request.resource.data.target))
         && request.resource.data.actor == request.auth.uid
         && request.resource.data.createdAt == request.time
