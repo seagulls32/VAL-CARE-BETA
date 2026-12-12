@@ -1,0 +1,115 @@
+name: Verify fictional Drive transfer
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Upload one encrypted fictional file to the private backup folder
+        type: boolean
+        required: true
+        default: false
+
+permissions: {}
+concurrency:
+  group: fictional-drive-check
+  cancel-in-progress: false
+
+jobs:
+  transfer:
+    if: >-
+      github.repository_id == '1490368817' &&
+      github.ref == 'refs/heads/main' &&
+      github.actor_id == '362462608' &&
+      github.run_attempt == '1' && inputs.confirm
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: care-backup
+    steps:
+      - name: Install age from Ubuntu
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends age
+      - name: Encrypt fixed sample and verify private Drive transfer
+        env:
+          RECIPIENT: ${{ vars.BACKUP_AGE_RECIPIENT }}
+          FOLDER: ${{ secrets.DRIVE_FOLDER }}
+          CREDENTIALS: ${{ secrets.DRIVE_CREDENTIALS }}
+        run: |
+          python3 -I - <<'PY'
+          import json, os, re, secrets, subprocess, sys
+          from urllib.parse import urlencode
+          from urllib.request import Request, build_opener, HTTPRedirectHandler
+
+          class NoRedirect(HTTPRedirectHandler):
+              def redirect_request(self, *args):
+                  return None
+
+          def check(ok):
+              if not ok:
+                  raise ValueError()
+
+          def run():
+              recipient = os.environ.pop('RECIPIENT')
+              folder = os.environ.pop('FOLDER').strip()
+              creds = json.loads(os.environ.pop('CREDENTIALS'))
+              run_id = os.environ['GITHUB_RUN_ID']
+              check(re.fullmatch(r'age1[a-z0-9]{58}', recipient))
+              check(re.fullmatch(r'[A-Za-z0-9_-]+', folder))
+              check(re.fullmatch(r'[0-9]+', run_id))
+              blob = subprocess.run(['/usr/bin/age', '-r', recipient], env={},
+                  input=b'VAL CARE FICTIONAL BACKUP TEST', capture_output=True,
+                  timeout=15, check=True).stdout
+              check(blob.startswith(b'age-encryption.org/v1\n'))
+              print('Fictional sample encrypted', flush=True)
+
+              http = build_opener(NoRedirect())
+              def send(req):
+                  with http.open(req, timeout=25) as reply:
+                      data = reply.read(65537)
+                      check(len(data) <= 65536)
+                      return data
+
+              form = {k: creds[k] for k in ('client_id','client_secret','refresh_token')}
+              form['grant_type'] = 'refresh_token'
+              auth = json.loads(send(Request('https://oauth2.googleapis.com/token',
+                  data=urlencode(form).encode())))
+              check(auth.get('scope') == 'https://www.googleapis.com/auth/drive.file')
+              check(auth.get('access_token'))
+              def drive(path, body=None, kind=None):
+                  headers = {'Authorization': 'Bearer ' + auth['access_token']}
+                  if kind:
+                      headers['Content-Type'] = kind
+                  return send(Request('https://www.googleapis.com' + path, body, headers))
+
+              files = '/drive/v3/files'
+              def private(info):
+                  perms = info.get('permissions', [])
+                  check(info.get('trashed') is False and len(perms) == 1)
+                  check(perms[0]['role'] == 'owner' and perms[0]['type'] == 'user')
+
+              fields = 'trashed,permissions(type,role)'
+              info = json.loads(drive(files + '/' + folder + '?fields=mimeType,' + fields))
+              private(info)
+              check(info['mimeType'] == 'application/vnd.google-apps.folder')
+              print('Private folder verified', flush=True)
+              meta = {'name': 'Val-Care-Fictional-' + run_id + '.age', 'parents': [folder]}
+              boundary = secrets.token_hex(24)
+              body = (f'--{boundary}\r\nContent-Type: application/json\r\n\r\n'
+                      f'{json.dumps(meta)}\r\n--{boundary}\r\n'
+                      'Content-Type: application/octet-stream\r\n\r\n').encode()
+              body += blob + f'\r\n--{boundary}--\r\n'.encode()
+              receipt = json.loads(drive('/upload' + files + '?uploadType=multipart&fields=id',
+                  body, 'multipart/related; boundary=' + boundary))
+              check(re.fullmatch(r'[A-Za-z0-9_-]+', receipt['id']))
+              print('Sample uploaded', flush=True)
+              path = files + '/' + receipt['id']
+              saved = json.loads(drive(path + '?fields=parents,name,' + fields))
+              private(saved)
+              check(saved['parents'] == [folder] and saved['name'] == meta['name'])
+              check(drive(path + '?alt=media') == blob)
+              print('Encrypted fictional download matched byte for byte')
+
+          try:
+              run()
+          except Exception:
+              sys.exit('Transfer check failed. Check for a partial upload before starting another run.')
+          PY
