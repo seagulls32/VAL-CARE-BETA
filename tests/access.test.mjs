@@ -551,3 +551,33 @@ test('concurrent fictional shared care corrections retain both revisions and ori
   await assertFails(updateDoc(revision,{reason:'Tampered'}));
  }
 });
+
+test('family browser displays multiple revision warning and full fictional audit history',async()=>{
+ const {chromium}=await import('playwright-core');
+ const {randomUUID}=await import('node:crypto');
+ const tag='Fictional review '+randomUUID();
+ const date=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/London',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+ const original=await addDoc(shared(dbFor('carer')),entry('carer',{date,notes:tag}));
+ for(const suffix of ['A','B'])await addDoc(shared(dbFor('carer')),entry('carer',{date,kind:'correction',target:original.id,notes:tag+' '+suffix,reason:'Fictional review '+suffix}));
+ const email='review-'+randomUUID()+'@example.test',password='emulator-only-review-password';
+ const response=await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-key',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password,returnSecureToken:true})});
+ assert.ok(response.ok);
+ const {localId}=await response.json();
+ await env.withSecurityRulesDisabled(async ctx=>setDoc(doc(ctx.firestore(),'users',localId),{role:'Family',active:true}));
+ const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined});
+ try{
+  const page=await browser.newPage();
+  page.setDefaultTimeout(15000);
+  await page.goto('http://127.0.0.1:5000/?emulator');
+  await page.locator('#loginform input[name=email]').fill(email);
+  await page.locator('#loginform input[name=password]').fill(password);
+  await page.locator('#loginform button').click();
+  await page.getByText('Signed in as Family. Separate from legacy records and MAR.',{exact:true}).waitFor();
+  const article=page.locator('#sharedList article').filter({hasText:tag});
+  await article.getByText('Multiple revisions — review required.',{exact:true}).waitFor();
+  await article.getByText('Audit history (3)',{exact:true}).click();
+  for(const notes of [tag,tag+' A',tag+' B'])await article.locator('details p').filter({hasText:notes}).first().waitFor();
+  assert.equal(await article.locator('details p').count(),3);
+  assert.equal(await article.locator('button').count(),0);
+ }finally{await browser.close();}
+});
