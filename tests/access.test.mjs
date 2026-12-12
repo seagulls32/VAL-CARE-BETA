@@ -520,7 +520,13 @@ test('privileged browser sessions expire after ten minutes and hide care records
     await page.getByText('Signed in as '+role+'. Separate from legacy records and MAR.',{exact:true}).waitFor();
     const remaining=await page.evaluate(uid=>Number(sessionStorage.getItem('val-care-idle:'+uid))-Date.now(),localId);
     assert.ok(remaining>590000&&remaining<=600000);
-    await page.clock.fastForward(remaining-30000);
+    const deadline=await page.evaluate(uid=>sessionStorage.getItem('val-care-idle:'+uid),localId);
+    await page.clock.fastForward(120000);
+    await page.reload();
+    await page.getByText('Signed in as '+role+'. Separate from legacy records and MAR.',{exact:true}).waitFor();
+    assert.equal(await page.evaluate(uid=>sessionStorage.getItem('val-care-idle:'+uid),localId),deadline);
+    const afterReload=await page.evaluate(uid=>Number(sessionStorage.getItem('val-care-idle:'+uid))-Date.now(),localId);
+    await page.clock.fastForward(afterReload-30000);
     await page.getByRole('button',{name:'Stay signed in'}).waitFor();
     await page.getByRole('button',{name:'Stay signed in'}).click();
     await page.getByRole('button',{name:'Stay signed in'}).waitFor({state:'hidden'});
