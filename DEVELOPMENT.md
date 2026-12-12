@@ -101,3 +101,58 @@ Status: development candidate only. No real care records or clinical use. Automa
 - [ ] Server-side session enforcement: current Firestore rules check identity, role and active membership but not inactivity. Browser locking alone is insufficient. Design trusted session issuance, renewal and revocation with server time; cover owner and every protected collection, concurrent devices, expiry, offline reconnect and role changes. Test expired-session reads and writes directly against emulator rules before release. Do not introduce a client-writable expiry as a security boundary.
 - [ ] Failed sign-out test submission blocked; retain as release gate pending isolated unit testing.
 No production merge or deployment authorized.
+
+## Beta 0.10 integration after workflow 83
+
+All new checks use fictional data. Formal correction conflict resolution stays parked.
+No live configuration changes are part of these commits.
+
+- Isolated lock-first logout tests cover synchronous failure, rejected promises, retry and overlapping attempts. Device background acceptance remains open.
+- Chromium exercises a legacy MAR schedule without instructions alongside a new schedule with escaped instructions, a Carer refusal and Family history. Physical Samsung Internet, independent clinical review, prescription compatibility and real-device acceptance remain open.
+- The default build and default rules retain the existing backend contract. The trusted variant must be enabled as a coordinated change. Never publish only one side.
+
+### Trusted integration candidate
+
+Use Node 24, npm ci and npm test. For isolated review, run
+`node scripts/build.mjs --trusted` and `node server/rules.mjs > /tmp/val-care-candidate.rules`.
+The build writes hosting files locally. A normal npm run build restores the default variant.
+Mount the exported handler(auth, db) from server/handler.mjs at POST /api/care with
+Firebase Admin Auth and Firestore for the same isolated project, HTTPS, a small JSON body limit,
+rate limits and no body or authorization logging. Keep Admin credentials outside Hosting.
+The emulator browser test starts its own local server and uses emulator tokens.
+
+New sessions require a recent password login. The server binds a random session ID to a
+custom token and uses Firestore transaction read time for 10 or 15 minute deadlines.
+A check cannot extend the deadline. Each accepted activity renewal checks the role and
+deadline. Revoke removes only that device's lease. If remote logout fails, the local lock
+still applies and the remote lease may last until expiry. A client can simulate activity.
+Review replay protection, maximum lifetime, read and write costs, server cleanup of
+expired leases, offline reconnect and mid-session suspension before enabling this variant.
+
+Owner provisioning binds a random request ID to a server-assigned UID and exact details.
+Retry on the same browser with the same details after interruption. An existing email
+under a different UID is never adopted. Reconcile missing request IDs privately against
+provisionJobs, users, displayNames and Authentication. Do not restore sessions from backup.
+Identity Platform public sign-up restrictions, real token signing, password email delivery,
+service identity permissions and owner UID verification require isolated project access.
+Browser-only registration in the default build remains a release blocker.
+
+### Backup and drill operations
+
+The version 2 snapshot includes 14 application collections and both nested medication
+history paths beneath existing parents. It excludes authentication, Hosting, transient
+sessions and provisioning jobs. Orphan histories and unknown collections need separate
+inventory before claiming complete database coverage. The drill verifies typed fields
+and IDs, including application timestamps. Firestore system create/update times are
+archived but regenerated on restore. A failed drill may leave a partial target.
+
+- Run scripts/daily.mjs only on a private trusted runner. See ops/backup.cron.example for the daily schedule, lock and mail alert. Supply BACKUP_PROJECT and read-only application default credentials, DRIVE_FOLDER for an unshared app-authorized folder, DRIVE_SECRET_FILE pointing to protected OAuth JSON with client_id, client_secret and refresh_token scoped to drive.file, and RECOVERY_KEY_FILE pointing to a separate raw 32-byte key. Keep an independent protected recovery copy. Never put secrets or archives in this checkout.
+- The job downloads and verifies encrypted bytes before trashing matching app snapshots older than 14 days. Drive trash has its own retention. Drive tests use simulated responses. No Google consent, folder, key, trusted scheduler or alert destination has been configured or verified. Verify pricing, quota, retention and failure delivery privately before activation.
+- For a fictional archive only, set FICTIONAL_ARCHIVE_FILE and RECOVERY_KEY_FILE outside the checkout. Start an empty emulator with `npx --no-install firebase emulators:exec --project demo-val-restore --only firestore "node scripts/drill.mjs"`. The tool is restricted to loopback and demo-val-restore. Retain the count, duration, date and discrepancy report. Test access rules separately before permitting access.
+- The automated drill uses one synthetic document per application path. A complete realistic export, Google Drive retrieval, Auth recovery, rule revalidation and Hosting rollback rehearsal remain release gates. Never restore over live records.
+
+Before a future approved release, verify isolated project identity, rules, domain and
+least privilege, preserve the previous Hosting version and matching rules, and run
+fictional smoke checks. If checks fail, block access and revert the matched application
+and service versions under separate approval. Do not roll back care records or weaken
+session rules to restore access.
