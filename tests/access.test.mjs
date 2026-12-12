@@ -446,7 +446,7 @@ test('fictional shared care synchronises across independent phone and tablet bro
  const {randomUUID}=await import('node:crypto');
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined});
  try{
-  const pages=[];
+  const pages=[],uids=[];
   for(const [i,role] of ['Carer','Care Manager'].entries()){
    const email='sync-'+randomUUID()+'@example.test',password='emulator-only-sync-password';
    const response=await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-key',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password,returnSecureToken:true})});
@@ -461,7 +461,7 @@ test('fictional shared care synchronises across independent phone and tablet bro
    await page.locator('#loginform input[name=password]').fill(password);
    await page.locator('#loginform button').click();
    await page.getByText('Signed in as '+role+'. Separate from legacy records and MAR.',{exact:true}).waitFor();
-   pages.push(page);
+   pages.push(page);uids.push(localId);
   }
   for(const i of [0,1]){
    const notes='Fictional sync '+randomUUID();
@@ -479,5 +479,18 @@ test('fictional shared care synchronises across independent phone and tablet bro
   await disconnected.context().setOffline(false);
   await disconnected.waitForFunction(()=>navigator.onLine);
   await disconnected.locator('#sharedList').getByText(notes+' · 0 ml',{exact:true}).waitFor({timeout:45000});
+  await disconnected.context().setOffline(true);
+  await disconnected.waitForFunction(()=>!navigator.onLine);
+  await env.withSecurityRulesDisabled(async ctx=>updateDoc(doc(ctx.firestore(),'users',uids[0]),{active:false}));
+  const restricted='Fictional post suspension '+randomUUID();
+  await online.locator('#sharedEdit textarea[name=notes]').fill(restricted);
+  await online.getByRole('button',{name:'Save entry',exact:true}).click();
+  await online.locator('#sharedList').getByText(restricted+' · 0 ml',{exact:true}).waitFor();
+  await disconnected.context().setOffline(false);
+  await disconnected.waitForFunction(()=>navigator.onLine);
+  await assertFails(getDocs(collection(dbFor(uids[0]),'sharedCare')));
+  await disconnected.reload();
+  await disconnected.locator('#sharedEdit').waitFor({state:'detached'});
+  assert.equal(await disconnected.getByText(restricted+' · 0 ml',{exact:true}).count(),0);
  }finally{await browser.close();}
 });
