@@ -233,3 +233,53 @@ test('simultaneous recurring schedule transactions retain one matching record',a
  assert.equal(results.filter(x=>x.status==='rejected').length,1);
  assert.equal((await getDoc(ref)).data().name,'Fictional concurrent test');
 });
+
+const prnFixture={name:'Fictional PRN',dose:'One fictional unit',instructions:'Fictional test only',intervalMinutes:60,periodMinutes:1440,maxDoses:4};
+async function prnSetup(id,changes={}){await assertSucceeds(setDoc(doc(dbFor(owner),'prnPrescriptions',id),{...prnFixture,...changes}));}
+function prnRecord(uid,id,changes={}){
+ const db=dbFor(uid),guard=doc(db,'prnGuards',id),event=doc(collection(db,'prnEvents'));
+ return runTransaction(db,async tx=>{
+  const old=await tx.get(guard);
+  tx.set(event,{prescription:id,actor:uid,createdAt:serverTimestamp(),reason:'Fictional symptom',...changes});
+  tx.set(guard,{lastAt:serverTimestamp(),event:event.id,count:old.exists()?old.data().count+1:1});
+ });
+}
+test('PRN first administration succeeds and immediate repeat is rejected',async()=>{
+ await prnSetup('prn-first');
+ await assertSucceeds(prnRecord('carer','prn-first'));
+ await assertFails(prnRecord('carer','prn-first'));
+ const g=await getDoc(doc(dbFor(owner),'prnGuards','prn-first'));
+ assert.equal(g.data().count,1);
+ const event=doc(dbFor(owner),'prnEvents',g.data().event);
+ await assertFails(updateDoc(event,{reason:'Changed'}));
+ await assertFails(deleteDoc(event));
+});
+test('PRN concurrent carers cannot both record a dose',async()=>{
+ await prnSetup('prn-race');
+ const result=await Promise.allSettled([prnRecord('carer','prn-race'),prnRecord('manager','prn-race')]);
+ assert.equal(result.filter(r=>r.status==='fulfilled').length,1);
+ assert.equal((await getDoc(doc(dbFor(owner),'prnGuards','prn-race'))).data().count,1);
+});
+test('PRN rolling allowance and minimum interval independently reject early doses',async()=>{
+ for(const [id,config,elapsed] of [['prn-allowance',{},120],['prn-interval',{intervalMinutes:480},420]]){
+  await prnSetup(id,config);
+  await env.withSecurityRulesDisabled(async ctx=>{await setDoc(doc(ctx.firestore(),'prnGuards',id),{lastAt:new Date(Date.now()-elapsed*60000),count:1,event:'AAAAAAAAAAAAAAAAAAAA'});});
+  await assertFails(prnRecord('carer',id));
+ }
+ await prnSetup('prn-eligible');
+ await env.withSecurityRulesDisabled(async ctx=>{await setDoc(doc(ctx.firestore(),'prnGuards','prn-eligible'),{lastAt:new Date(Date.now()-420*60000),count:1,event:'AAAAAAAAAAAAAAAAAAAA'});});
+ await assertSucceeds(prnRecord('carer','prn-eligible'));
+});
+test('PRN stopped prescriptions and unauthorised writes are rejected',async()=>{
+ await prnSetup('prn-stopped');
+ await assertSucceeds(setDoc(doc(dbFor(owner),'prnStops','prn-stopped'),{actor:owner,createdAt:serverTimestamp(),reason:'Fictional stop'}));
+ await assertFails(prnRecord('carer','prn-stopped'));
+ await prnSetup('prn-access');
+ for(const uid of ['family','suspended','unknown'])await assertFails(prnRecord(uid,'prn-access'));
+ await assertFails(setDoc(doc(dbFor('carer'),'prnPrescriptions','unauthorised'),prnFixture));
+ await assertFails(setDoc(doc(dbFor(owner),'prnPrescriptions','invalid'),{...prnFixture,maxDoses:0}));
+ await assertFails(prnRecord('carer','prn-access',{actor:'manager'}));
+ await assertFails(prnRecord('carer','prn-access',{reason:''}));
+ await assertFails(addDoc(collection(dbFor('carer'),'prnEvents'),{prescription:'prn-access',actor:'carer',createdAt:serverTimestamp(),reason:'Bypass attempt'}));
+ await assertSucceeds(prnRecord('carer','prn-access'));
+});
