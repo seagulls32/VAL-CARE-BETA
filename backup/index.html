@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Val Care Backup | How it works</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <strong>Val Care Backup</strong>
+    <nav aria-label="Backup information">
+      <a href="index.html" aria-current="page">How it works</a>
+      <a href="privacy.html">Privacy policy</a>
+    </nav>
+  </header>
+  <main>
+    <p class="label">Beta · Fictional records only</p>
+    <h1>Encrypted backups in your Google Drive</h1>
+    <p class="lead">Val Care Backup helps the project owner keep a recovery copy of Val Care Beta records in a private Google Drive folder.</p>
+    <aside>
+      <strong>Automatic backups are off</strong>
+      <p>The owner has tested uploading, downloading and decrypting one fictional file. A full recovery of the database from Drive still needs testing. Keep real care information out of this beta.</p>
+    </aside>
+    <h2>Why Google asks for permission</h2>
+    <p>The owner authorises Drive access separately from signing in to Val Care. Carers and family members do not need to connect their own Google accounts. Visiting this page grants no access.</p>
+    <p>Google’s <code>drive.file</code> permission lets the app see, edit, create and delete specific files it creates or that you open with it. The app uses this permission to store, check and recover backups and to move older backups to the bin.</p>
+    <h2>How a daily backup would work</h2>
+    <ol>
+      <li><strong>Collect.</strong> A read-only service account reads the selected Firestore collections, including care entries and medication history.</li>
+      <li><strong>Encrypt.</strong> The backup service encrypts the snapshot before uploading it to the private Drive folder. The owner keeps a separate copy of the recovery key.</li>
+      <li><strong>Verify.</strong> The service downloads the new file, compares it with the encrypted original and decrypts it. Only after those checks pass can it move matching backups older than 14 days to the bin.</li>
+    </ol>
+    <h2>What recovery requires</h2>
+    <p>The owner needs both the encrypted file and the matching key. Losing every copy of the key makes the archive unreadable. The recovery tool checks records in an isolated test database. Firebase sign-in accounts and website releases need separate recovery arrangements.</p>
+    <p><a href="privacy.html">Read the privacy policy and learn how to withdraw access</a></p>
+  </main>
+  <footer>Val Care Backup · Review draft · 12 December 2026</footer>
+</body>
+</html>
