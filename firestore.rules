@@ -51,7 +51,8 @@ service cloud.firestore {
     match /marSchedules/{id} {
       allow read: if owner() || activeMember();
       allow create: if owner()
-        && request.resource.data.keys().hasOnly(['name','dose','date','due'])
+        && request.resource.data.keys().hasOnly(['name','dose','date','due','instructions'])
+        && (!('instructions' in request.resource.data) || (request.resource.data.instructions is string && request.resource.data.instructions.size() <= 2000))
         && request.resource.data.keys().hasAll(['name','dose','date','due'])
         && request.resource.data.name is string
         && request.resource.data.name.size() > 0

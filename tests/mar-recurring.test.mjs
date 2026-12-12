@@ -31,3 +31,12 @@ test('overlapping recurring medication detects matching name and time',()=>{
  assert.equal(duplicate(existing,period,{name:'Fictional B',due:'09:00'}),false);
  assert.equal(duplicate(existing,dates('2026-12-24',2),{name:'Fictional A',due:'09:00'}),false);
 });
+
+test('scheduled medication instructions are optional for legacy records and escaped in the MAR',()=>{
+ assert.ok(html.includes('name=instructions maxlength=2000'));
+ assert.ok(html.includes('instructions:v.instructions.trim()'));
+ assert.equal(html.split("E(x.instructions)").length-1,2);
+ const rules=readFileSync(new URL('../firestore.rules',import.meta.url),'utf8');
+ assert.ok(rules.includes("!('instructions' in request.resource.data)"));
+ assert.ok(rules.includes('request.resource.data.instructions.size() <= 2000'));
+});
