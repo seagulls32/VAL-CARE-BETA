@@ -60,3 +60,19 @@ Active account count from server, excluding suspended and invalid-role profiles,
 
 ### Approved alternative backup destination
 Owner approved existing personal Google Drive storage (200 GB plan) as preferred destination. This supersedes the proposed managed backup destination, pending technical and privacy review. Use a dedicated private folder, daily encrypted snapshots and 14-day retention. A trusted scheduled service must perform exports and uploads independently of browser sessions. Use narrowly scoped authorization, separate recovery keys, verified upload before pruning, and failure notification. Never put credentials, keys or care data in the public repository or workflow logs. Test with fictional data and isolated restoration before enabling real records. Google Drive storage capacity is confirmed; service authorization, execution costs and recovery remain unverified.
+
+## Beta 0.9 non-medication release review — 12 December 2026
+Baseline: workflow 64 (48952944204), successful, commit 0a75726d2d76746de93284e93e5983d68af4270a. Workflow 63 had 34 passes and one restoration fixture failure; the fixture was corrected in workflow 64.
+
+- [x] Four-role browser access regression (workflow 61).
+- [x] Database-level role downgrade and suspension regression.
+- [x] Encrypted fictional backup disk round trip, wrong-key and corruption rejection (workflow 62).
+- [x] Isolated fictional shared-care sample restoration, timestamp comparison and Family read-only regression (workflow 64).
+- [ ] Complete database restoration, authentication recovery and backup coverage verification. The sample test is not a complete restore utility.
+- [ ] Scheduled encrypted Google Drive upload, retention, authorization and failure notification.
+- [ ] Secure account provisioning and partial-failure recovery.
+- [ ] Cross-device, offline role revocation, administrator timeout and concurrent correction policy verification.
+- [ ] Verify deployed rules, preview authentication and backend isolation before release.
+- [ ] Medication safety and compatibility verification remain separate unresolved release gates.
+
+Decision: development-only baseline; no merge, live deployment, real care data or clinical use authorized. Previous manual acceptance results remain historical evidence, not fresh verification of this commit.
