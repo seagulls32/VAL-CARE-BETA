@@ -16,3 +16,8 @@ export function sessionRules(source){
     }
 `+marker);
 }
+
+if(import.meta.main){
+  const {readFile}=await import('node:fs/promises');
+  process.stdout.write(sessionRules(await readFile('firestore.rules','utf8')));
+}

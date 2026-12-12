@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Val's Care Record</title><style>body{font:16px system-ui;background:#edf3f5;color:#234653;margin:0}header{background:#234653;color:white;padding:18px}main,nav{max-width:850px;margin:auto;padding:12px}nav{display:flex;flex-wrap:wrap;gap:6px}button,input,select,textarea{font:inherit;padding:10px;border:1px solid #a9bec5;border-radius:7px}button{background:#234653;color:white;cursor:pointer}input:not([type=checkbox]),select,textarea{box-sizing:border-box;width:100%;margin:5px 0 12px}section{background:white;padding:16px;border-radius:12px;margin-bottom:12px}h2,h3{margin-top:0}article{border-bottom:1px solid #ddd;padding:12px 0;overflow-wrap:anywhere}label{display:block}small{color:#526b76}aside{padding:12px;background:#fff0d5;color:#664500}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.metric{font-size:26px;font-weight:bold}.given{color:#17643b}.refused,.omitted{color:#a32323}.delayed{color:#805500}.voided{opacity:.65}details{margin-top:8px}button:disabled{opacity:.5}fieldset{border:1px solid #ccd8dc;margin-bottom:12px}fieldset label{padding:7px 0}</style><header><h2>Val's Care Record</h2>Beta 0.10 · Development candidate</header><aside>Fictional data only. Shared care pilot; not approved for actual care.</aside><main><section id="login"><form id="loginform"><h2>Account sign-in</h2><input name="email" type="email" placeholder="Email" required><input name="password" type="password" placeholder="Password" required><button>Sign in</button></form></section><aside id="connectionWarning" role="alert" hidden>Offline — connection lost. Saving is unavailable until the connection returns.</aside><p id="status" role="status"></p><button id="logout" hidden>Sign out</button></main><main id="shared" hidden></main><div id="app" hidden><nav id="nav"></nav><main id="view"></main></div><script type="module">
 import {createSignOut} from './sign-out.mjs';
 import {initializeApp,deleteApp} from 'https://www.gstatic.com/firebasejs/13.5.0/firebase-app.js';
-import {getAuth,signInWithEmailAndPassword,onAuthStateChanged,signOut,setPersistence,browserSessionPersistence,inMemoryPersistence,createUserWithEmailAndPassword,sendPasswordResetEmail,connectAuthEmulator} from 'https://www.gstatic.com/firebasejs/13.5.0/firebase-auth.js';
+import {getAuth,signInWithCustomToken,signInWithEmailAndPassword,onAuthStateChanged,signOut,setPersistence,browserSessionPersistence,inMemoryPersistence,createUserWithEmailAndPassword,sendPasswordResetEmail,connectAuthEmulator} from 'https://www.gstatic.com/firebasejs/13.5.0/firebase-auth.js';
 import {getFirestore,doc,runTransaction,getDocs,collection,serverTimestamp,addDoc,onSnapshot,getDocFromServer,connectFirestoreEmulator} from 'https://www.gstatic.com/firebasejs/13.5.0/firebase-firestore.js';
 const localTest = location.hostname === "127.0.0.1" && new URLSearchParams(location.search).has("emulator");
 const app=initializeApp(localTest ? {projectId:"demo-val-care-beta", apiKey:"demo-key"} : {apiKey:'AIzaSyBSNyzaTgEsE4sBdOQ8RJdRQQWWQhbR7lM',authDomain:'val-care-beta.firebaseapp.com',projectId:'val-care-beta',storageBucket:'val-care-beta.firebasestorage.app',messagingSenderId:'1076782930539',appId:'1:1076782930539:web:613477de25cb7a11f46f2e'}),auth=getAuth(app),db=getFirestore(app),ref=doc(db,'beta','logbook');
@@ -32,7 +32,49 @@ const ownerUid='KXf54fJkK7OIdUtRZUFQY1RmHQo1';
 let userBusy=false, activeCount=null, stopCount=()=>{};
 async function loadUsers(){const panel=$('usersPanel');if(!panel)return;try{const snap=await getDocs(collection(db,'users'));if(panel!==$('usersPanel'))return;panel.innerHTML=`<h2>User management</h2><p>Account setup pilot. Shared care pilot access follows assigned role.</p><article><b>Owner administrator (your account)</b> · Active · Protected</article>${snap.docs.filter(d=>d.id!==ownerUid).map(d=>{const u=d.data();return `<article><b>${E(u.name)}</b><p>${E(u.email)} · ${E(u.role)} · ${u.active?'Active':'Suspended'}</p><button data-uid="${E(d.id)}" data-active="${!u.active}" class=toggleUser>${u.active?'Suspend':'Reinstate'}</button></article>`}).join('')}<h3>Add test account</h3><form id=newUser><label>Name<input name=name required maxlength=100></label><label>Email<input name=email type=email required></label><label>Role<select name=role>${opt(roles,'Carer')}</select></label><button>Create account and send password setup email</button></form><p id=userStatus role=status></p>`;panel.querySelectorAll('.toggleUser').forEach(b=>b.onclick=()=>toggleUser(b.dataset.uid,b.dataset.active==='true'));$('newUser').onsubmit=createAccount}catch(e){panel.textContent='Unable to load users: '+e.message}}
 async function toggleUser(uid,active){if(!navigator.onLine||idleExpired||userBusy||uid===ownerUid||auth.currentUser?.uid!==ownerUid||!confirm(active?'Reinstate this account?':'Suspend this account?'))return;userBusy=true;try{await runTransaction(db,async tx=>{const r=doc(db,'users',uid),s=await tx.get(r);if(!s.exists())throw Error('Profile missing');tx.update(r,{active,updatedAt:serverTimestamp(),updatedBy:ownerUid})});await loadUsers()}catch(e){status('User update failed: '+e.message)}finally{userBusy=false}}
-async function createAccount(e){e.preventDefault();if(!navigator.onLine||idleExpired||userBusy||auth.currentUser?.uid!==ownerUid)return;const f=e.target,v=Object.fromEntries(new FormData(f));if(!roles.includes(v.role)||!v.name.trim()||!confirm('Create this test account?'))return;userBusy=true;let secondary,created,profileSaved=false,emailRequested=false;try{secondary=initializeApp(app.options,'account-'+crypto.randomUUID());const a=getAuth(secondary);if(localTest)connectAuthEmulator(a,'http://127.0.0.1:9099');await setPersistence(a,inMemoryPersistence);const password=crypto.randomUUID()+crypto.randomUUID();created=await createUserWithEmailAndPassword(a,v.email,password);const uid=created.user.uid;await runTransaction(db,async tx=>{const r=doc(db,'users',uid),s=await tx.get(r);if(s.exists())throw Error('Profile already exists');tx.set(r,{name:v.name.trim(),email:v.email,role:v.role,active:true,createdAt:serverTimestamp(),createdBy:ownerUid});tx.set(doc(db,'displayNames',uid),{name:v.name.trim()})});profileSaved=true;await sendPasswordResetEmail(a,v.email);emailRequested=true;await loadUsers();status('Account created; password setup email requested. Shared care access follows assigned role.')}catch(err){status(emailRequested?'Account and profile created; password setup email requested. Refresh the user list before retrying.':profileSaved?'Account and profile created, but password setup email was not confirmed. Do not recreate the account; use the existing account password reset process.':created?'Login created but profile creation was not confirmed. Do not retry registration. Administrator must reconcile the existing login and profile in Firebase.':'Account creation not confirmed. Check Firebase Authentication before retrying.')}finally{if(secondary){try{await signOut(getAuth(secondary));await deleteApp(secondary)}catch{}}userBusy=false}}
+const trustedBackend=false;
+async function careRequest(user,action,input){
+  const token=await user.getIdToken();
+  const response=await fetch('/api/care',{method:'POST',redirect:'error',signal:AbortSignal.timeout(10000),
+    headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+    body:JSON.stringify({action,input})});
+  if(!response.ok)throw Error('Session operation failed');
+  return response.json();
+}
+async function trustedLogin(email,password){
+  const secondary=initializeApp(app.options,'session-'+crypto.randomUUID());
+  try{
+    const temporary=getAuth(secondary);
+    if(localTest)connectAuthEmulator(temporary,'http://127.0.0.1:9099');
+    await setPersistence(temporary,inMemoryPersistence);
+    const {user}=await signInWithEmailAndPassword(temporary,email,password);
+    const {token}=await careRequest(user,'issue');
+    await signInWithCustomToken(auth,token);
+  }finally{
+    await deleteApp(secondary);
+  }
+}
+async function trustedAccount(values){
+  const email=values.email.trim().toLowerCase();
+  const name=values.name.trim(),role=values.role;
+  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(email));
+  const key='pending-account-'+Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
+  let provisioned=false;
+  try{
+    const requestId=localStorage.getItem(key)||crypto.randomUUID();
+    localStorage.setItem(key,requestId);
+    await careRequest(auth.currentUser,'provision',{requestId,email,name,role});
+    provisioned=true;
+    await sendPasswordResetEmail(auth,email);
+    localStorage.removeItem(key);
+    await loadUsers();
+    status('Account created and password setup email requested.');
+  }catch{
+    status(provisioned?'Account created. Retry with the same details to request the setup email again.':
+      'Creation unconfirmed. Retry with the same details on this browser or ask the owner to reconcile.');
+  }
+}
+async function createAccount(e){e.preventDefault();if(!navigator.onLine||idleExpired||userBusy||auth.currentUser?.uid!==ownerUid)return;const f=e.target,v=Object.fromEntries(new FormData(f));if(!roles.includes(v.role)||!v.name.trim()||!confirm('Create this test account?'))return;userBusy=true;if(trustedBackend){try{await trustedAccount(v)}finally{userBusy=false}return;}let secondary,created,profileSaved=false,emailRequested=false;try{secondary=initializeApp(app.options,'account-'+crypto.randomUUID());const a=getAuth(secondary);if(localTest)connectAuthEmulator(a,'http://127.0.0.1:9099');await setPersistence(a,inMemoryPersistence);const password=crypto.randomUUID()+crypto.randomUUID();created=await createUserWithEmailAndPassword(a,v.email,password);const uid=created.user.uid;await runTransaction(db,async tx=>{const r=doc(db,'users',uid),s=await tx.get(r);if(s.exists())throw Error('Profile already exists');tx.set(r,{name:v.name.trim(),email:v.email,role:v.role,active:true,createdAt:serverTimestamp(),createdBy:ownerUid});tx.set(doc(db,'displayNames',uid),{name:v.name.trim()})});profileSaved=true;await sendPasswordResetEmail(a,v.email);emailRequested=true;await loadUsers();status('Account created; password setup email requested. Shared care access follows assigned role.')}catch(err){status(emailRequested?'Account and profile created; password setup email requested. Refresh the user list before retrying.':profileSaved?'Account and profile created, but password setup email was not confirmed. Do not recreate the account; use the existing account password reset process.':created?'Login created but profile creation was not confirmed. Do not retry registration. Administrator must reconcile the existing login and profile in Firebase.':'Account creation not confirmed. Check Firebase Authentication before retrying.')}finally{if(secondary){try{await signOut(getAuth(secondary));await deleteApp(secondary)}catch{}}userBusy=false}}
 
 
 const categories=['Personal care','Food & drink','Toileting','Health & wellbeing','Mobility','Sleep','Activities & visits','Concerns & handover'];
@@ -161,7 +203,8 @@ $('loginform').onsubmit = async event => {
   const button = form.querySelector('button');
   button.disabled = true;
   try {
-    await signInWithEmailAndPassword(auth, form.email.value, form.password.value);
+    if(trustedBackend)await trustedLogin(form.email.value,form.password.value);
+    else await signInWithEmailAndPassword(auth, form.email.value, form.password.value);
     form.reset();
   } catch (error) {
     status(error.code === 'auth/network-request-failed'
@@ -206,7 +249,12 @@ const lockAndSignOut=createSignOut({
     idleExpired=true;idleDeadline=0;persistIdle();stopIdle();authEpoch++;stopProfile();closeShared();
     data=null;$('view').replaceChildren();$('app').hidden=true;
   },
-  disconnect:()=>signOut(auth),
+  async disconnect(){
+    if(trustedBackend && auth.currentUser){
+      try{await careRequest(auth.currentUser,'revoke');}catch{/* Local logout must still proceed. */}
+    }
+    await signOut(auth);
+  },
   status
 });
 function startIdle(role){
@@ -215,10 +263,22 @@ function startIdle(role){
   else if(idleRole!==role)idleDeadline=Math.min(idleDeadline,Date.now()+(['Administrator','Care Manager'].includes(role)?10:15)*60000);
   idleRole=role;persistIdle();checkIdle();
 }
+let renewalPending=false;
 function idleActivity(event){
   if(!event.isTrusted||!idleRole||idleExpired)return;
   if(Date.now()>=idleDeadline){checkIdle();return;}
   if(!idleWarning.hidden && !idleWarning.contains(event.target))return;
+  if(trustedBackend){
+    if(renewalPending)return;
+    const epoch=authEpoch,started=Date.now(),limit=idleLimit();
+    renewalPending=true;
+    careRequest(auth.currentUser,'renew').then(()=>{
+      if(epoch!==authEpoch||idleExpired||!idleRole)return;
+      if(Date.now()>=idleDeadline){checkIdle();return;}
+      idleDeadline=started+Math.min(limit,idleLimit());persistIdle();checkIdle();
+    }).catch(()=>{if(epoch===authEpoch)lockAndSignOut();}).finally(()=>{renewalPending=false;});
+    return;
+  }
   idleDeadline=Date.now()+idleLimit();persistIdle();checkIdle();
 }
 for(const type of ['pointerdown','keydown','input','touchstart'])document.addEventListener(type,idleActivity,true);
@@ -247,6 +307,15 @@ onAuthStateChanged(auth, async user => {
     return;
   }
 
+  if(trustedBackend){
+    try{
+      const result=await user.getIdTokenResult();
+      if(!current())return;
+      if(!result.claims.sid)throw Error();
+      await careRequest(user,'check');
+      if(!current())return;
+    }catch{if(current())lockAndSignOut();return;}
+  }
   startIdle(user.uid===ownerUid?'Administrator':'Carer');
   if(idleExpired)return;
   status('Checking access with Firebase…');

@@ -13,7 +13,7 @@ export function security(auth,db){
     const {uid,sid}=identity;
     const issuing=action==='issue';
     requireAccess(issuing ? !sid && identity.firebase.sign_in_provider==='password'
-      : ['renew','revoke'].includes(action) && /^[a-f0-9-]{36}$/.test(sid));
+      : ['check','renew','revoke'].includes(action) && /^[a-f0-9-]{36}$/.test(sid));
     const ref=db.collection('careSessions').doc(issuing?randomUUID():sid);
     const expires=await db.runTransaction(async tx=>{
       const current=await tx.get(ref);
@@ -29,6 +29,7 @@ export function security(auth,db){
       const role=uid===owner?'Administrator':profile?.active===true && profile.role;
       requireAccess(limits.has(role));
       if(!issuing) requireAccess(current.data().role===role && current.data().expires.toMillis()>now);
+      if(action==='check')return current.data().expires.toMillis();
       const expires=Timestamp.fromMillis(now+limits.get(role)*60000);
       tx.set(ref,{uid,role,expires});
       return expires.toMillis();

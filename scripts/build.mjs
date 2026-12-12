@@ -3,7 +3,8 @@ import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 const sdkPath = 'node_modules/firebase';
 const sdkVersion = JSON.parse(await readFile(sdkPath + '/package.json', 'utf8')).version;
 const sdkPrefix = 'https://www.gstatic.com/firebasejs/' + sdkVersion + '/';
-const html = await readFile('index.html', 'utf8');
+let html = await readFile('index.html', 'utf8');
+if(process.argv.includes('--trusted'))html=html.replace('const trustedBackend=false;', 'const trustedBackend=true;');
 if (!html.includes(sdkPrefix)) throw Error('The app and package-lock must use the same Firebase SDK version.');
 
 await mkdir('hosting', { recursive: true });
