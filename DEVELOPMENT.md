@@ -146,9 +146,9 @@ inventory before claiming complete database coverage. The drill verifies typed f
 and IDs, including application timestamps. Firestore system create/update times are
 archived but regenerated on restore. A failed drill may leave a partial target.
 
-- Run scripts/daily.mjs only on a private trusted runner. See ops/backup.cron.example for the daily schedule, lock and mail alert. Supply BACKUP_PROJECT and read-only application default credentials, DRIVE_FOLDER for an unshared app-authorized folder, DRIVE_SECRET_FILE pointing to protected OAuth JSON with client_id, client_secret and refresh_token scoped to drive.file, and RECOVERY_KEY_FILE pointing to a separate raw 32-byte key. Keep an independent protected recovery copy. Never put secrets or archives in this checkout.
-- The job downloads and verifies encrypted bytes before trashing matching app snapshots older than 14 days. Drive trash has its own retention. Drive tests use simulated responses. No Google consent, folder, key, trusted scheduler or alert destination has been configured or verified. Verify pricing, quota, retention and failure delivery privately before activation.
-- For a fictional archive only, set FICTIONAL_ARCHIVE_FILE and RECOVERY_KEY_FILE outside the checkout. Start an empty emulator with `npx --no-install firebase emulators:exec --project demo-val-restore --only firestore "node scripts/drill.mjs"`. The tool is restricted to loopback and demo-val-restore. Retain the count, duration, date and discrepancy report. Test access rules separately before permitting access.
+- Run scripts/daily.mjs only on a private trusted runner. See ops/backup.cron.example for the daily schedule, lock and mail alert. Supply BACKUP_PROJECT and read-only application default credentials, DRIVE_FOLDER for an unshared app-authorized folder, DRIVE_SECRET_FILE pointing to protected OAuth JSON with client_id, client_secret and refresh_token scoped to drive.file, and BACKUP_AGE_RECIPIENT containing one public age X25519 recipient. Keep private recovery material offline. Never put secrets or archives in this checkout.
+- The job downloads and verifies encrypted bytes before trashing matching app snapshots older than 14 days. Drive trash has its own retention. Drive tests use simulated responses. The owner reported a successful manual AES file round trip, production OAuth refresh and folder check. The scheduled service and alert delivery remain unverified. Verify pricing, quota, retention and failure delivery privately before activation.
+- For a fictional archive only, set FICTIONAL_ARCHIVE_FILE and RECOVERY_KEY_FILE outside the checkout. Use the age identity file for .age archives or the original raw 32-byte AES key for legacy snapshots. Start an empty emulator with `npx --no-install firebase emulators:exec --project demo-val-restore --only firestore "node scripts/drill.mjs"`. The tool is restricted to loopback and demo-val-restore. Retain the count, duration, date and discrepancy report. Test access rules separately before permitting access.
 - The automated drill uses one synthetic document per application path. A complete realistic export, Google Drive retrieval, Auth recovery, rule revalidation and Hosting rollback rehearsal remain release gates. Never restore over live records.
 
 Before a future approved release, verify isolated project identity, rules, domain and
@@ -156,3 +156,33 @@ least privilege, preserve the previous Hosting version and matching rules, and r
 fictional smoke checks. If checks fail, block access and revert the matched application
 and service versions under separate approval. Do not roll back care records or weaken
 session rules to restore access.
+
+### Public-key recovery (development only)
+
+The automated path now emits standard binary age archives. No private key is needed on
+the runner. The OAuth token can still read or delete app files, and the job can see
+plaintext while exporting. Restrict workflow changes and verify the intended recipient
+independently. Encryption alone does not prove who created a file.
+
+1. On a trusted recovery device, install age. For Termux use `pkg install age`.
+   Outside any shared or synced directory, create a fresh identity once with
+   `umask 077 && age-keygen -o "$HOME/val-care-age.key"`. This file is private.
+   Keep a verified physical copy offline and keep the original AES key separately.
+   A key on an internet-connected phone is not itself offline.
+2. Export only the public recipient with `age-keygen -y "$HOME/val-care-age.key"`.
+   The single line starting with `age1` is BACKUP_AGE_RECIPIENT. Never send the
+   identity file or an AGE-SECRET-KEY line to GitHub. A protected environment variable
+   can carry the public recipient. Revoke temporary setup tokens after use.
+3. Before enabling any schedule, download a fictional .age fixture encrypted to this
+   recipient. On the owner's device run `age -d -i "$HOME/val-care-age.key" fixture.age`
+   only for a known non-sensitive sample. For a full fictional snapshot use the isolated
+   drill above. Verify recovery with the independent copy before relying on the key.
+4. Compare ciphertext after upload. This confirms transfer integrity only. Test private
+   key recovery separately after key rotation and at regular intervals. Retention is
+   scoped to the current recipient. Review older key sets and legacy .enc files manually.
+   The original phone test was one fictional record, not a version 2 database snapshot.
+
+No schedule or workflow changes are included. Before activation, update the published
+backup information and privacy pages under separate approval. The draft pages here
+describe the new key handling. Keep the authentication-only workflow on main inactive
+for data access until an explicit decision to proceed.

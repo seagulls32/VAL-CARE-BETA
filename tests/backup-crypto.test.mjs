@@ -37,3 +37,29 @@ test('non-medication care backup survives disk storage and recovery', async()=>{
   assert.throws(()=>decryptBackup(stored.subarray(0,-1),key));
  }finally{await rm(dir,{recursive:true,force:true});}
 });
+
+import { generateIdentity, identityToRecipient } from 'age-encryption';
+import { sealSnapshot, openArchive } from '../scripts/backup-age.mjs';
+
+test('age snapshots require the matching private identity and intact ciphertext', async()=>{
+  const identity=await generateIdentity();
+  const recipient=await identityToRecipient(identity);
+  const key=Buffer.from(identity);
+  const data={notes:'Fictional record — café'.repeat(5000)};
+  const archive=await sealSnapshot(data,recipient);
+  assert.ok(!archive.includes('Fictional record'));
+  assert.notDeepEqual(archive,await sealSnapshot(data,recipient));
+  assert.deepEqual(await openArchive(archive,key),data);
+  await assert.rejects(openArchive(archive,Buffer.from(recipient)));
+  await assert.rejects(openArchive(archive,Buffer.from(await generateIdentity())));
+  await assert.rejects(openArchive(archive,archive.subarray(0,32)));
+  await assert.rejects(openArchive(archive.subarray(0,-1),key));
+  for(const offset of [0,42,archive.length-1]){
+    const damaged=Buffer.from(archive);
+    damaged[offset]^=1;
+    await assert.rejects(openArchive(damaged,key));
+  }
+  for(const invalid of [identity,undefined,recipient+'\n'+recipient,recipient.slice(0,-1)+'b']){
+    await assert.rejects(sealSnapshot(data,invalid));
+  }
+});
