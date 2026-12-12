@@ -76,3 +76,20 @@ Baseline: workflow 64 (48952944204), successful, commit 0a75726d2d76746de93284e9
 - [ ] Medication safety and compatibility verification remain separate unresolved release gates.
 
 Decision: development-only baseline; no merge, live deployment, real care data or clinical use authorized. Previous manual acceptance results remain historical evidence, not fresh verification of this commit.
+
+## Beta 0.10 release readiness review — 12 December 2026
+Verified cumulative emulator workflow 79 (48959164823), commit 3b39b798759bf7bc62229775e5b5bd463bc3fb67. Workflow 76 isolated a privileged timeout test failure; installing the simulated clock before application startup resolved it.
+
+- [x] Registration failure messages and fictional incomplete/duplicate registration tests.
+- [x] Bidirectional independent phone/tablet browser sessions, offline reconnect and suspended account access removal after reconnect.
+- [x] Administrator and Care Manager inactivity warning, extension and logout in simulated browser time.
+- [x] Concurrent shared-care corrections preserve original and both revisions; multiple revision warning and Family read-only audit display.
+- [ ] Formal conflict resolution: multiple revisions are flagged, latest revision still drives displayed values and totals.
+- [ ] Physical device acceptance, reload/background timeout, sign-out failure and server-side session enforcement.
+- [ ] Trusted account provisioning and recovery of partially created accounts.
+- [ ] Complete backup coverage, isolated full restoration, authentication recovery and scheduled encrypted Drive uploads.
+- [ ] Medication safety, compatibility and browser acceptance; prior blocked submissions remain unresolved.
+- [ ] Verify deployed rules, preview authentication, backend isolation and release/rollback procedure.
+- [ ] Explicit approval before any merge or deployment.
+
+Status: development candidate only. No real care records or clinical use. Automated emulator success does not establish production readiness.

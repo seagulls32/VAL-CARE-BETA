@@ -16,3 +16,6 @@
 
 ## Release procedure
 Run the full emulator suite on this candidate. Review outstanding gates in DEVELOPMENT.md. Do not merge or deploy without explicit approval. Keep the previous verified commit 0a75726d2d76746de93284e93e5983d68af4270a as a development reference, not a verified production rollback. No production deployment or clinical use authorized.
+
+## Updated verification — workflow 79
+Successful cumulative emulator suite at 3b39b798759bf7bc62229775e5b5bd463bc3fb67: registration failure scenarios, duplicate prevention, independent browser synchronization, reconnect and suspension, privileged inactivity, concurrent shared-care revisions and family audit display. Remaining gates are listed in the latest DEVELOPMENT.md review. No deployment authorized.
