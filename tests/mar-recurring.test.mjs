@@ -44,3 +44,5 @@ test('scheduled medication instructions are optional for legacy records and esca
 test('discontinued doses retain schedule and block outcome creation',()=>{assert.ok(html.includes('if(cancelled.exists())throw'));assert.ok(html.includes('!o&&!cancellation&&writable'));const rules=readFileSync(new URL('../firestore.rules',import.meta.url),'utf8');assert.ok(rules.includes('!existsAfter(/databases/$(database)/documents/marDiscontinuations/$(id))'));});
 
 test('prescription changes are separate and checked in administration transaction',()=>{assert.ok(html.includes("doc(db,'marChanges',id)"));assert.ok(html.includes('Prescription changed; review before recording'));assert.ok(html.includes('Discontinue matching future doses'));});
+
+test('group discontinuation uses bounded batches and reports partial completion',()=>{assert.ok(html.includes('targets.slice(offset,offset+9)'));assert.ok(html.includes('Incomplete discontinuation:'));assert.ok(!html.includes('targets.length>9'));});
