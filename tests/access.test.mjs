@@ -762,3 +762,18 @@ test('phone and tablet handover preserves drafts and shows a saved observation o
   assert.match(await shift.innerText(),/21:15/);
  }finally{await browser.close();}
 });
+
+test('PRN corrections preserve old limits and lock after first administration',async()=>{
+ const id='prn-correct';
+ await prnSetup(id);
+ const ref=doc(dbFor(owner),'prnPrescriptions',id);
+ const {name,...fields}=prnFixture;
+ const snapshot={...fields,changedAt:null,actor:'',reason:''};
+ const revision={...prnFixture,periodMinutes:720,actor:owner,changedAt:serverTimestamp(),reason:'Fictional correction',revisions:[snapshot]};
+ await assertFails(setDoc(doc(dbFor('carer'),'prnPrescriptions',id),revision));
+ await assertFails(setDoc(ref,{...revision,revisions:[]}));
+ await assertSucceeds(setDoc(ref,revision));
+ const {name:n,revisions,...prior}=(await getDoc(ref)).data();
+ await assertSucceeds(prnRecord('carer',id));
+ await assertFails(setDoc(ref,{...revision,revisions:[snapshot,prior]}));
+});

@@ -150,16 +150,32 @@ service cloud.firestore {
     // PRN fixed-dose pilot: conservative rolling allowance via enforced spacing.
     match /prnPrescriptions/{id} {
       allow read: if owner() || activeMember();
-      allow create: if owner()
-        && request.resource.data.keys().hasAll(['name','dose','instructions','intervalMinutes','periodMinutes','maxDoses'])
-        && request.resource.data.keys().hasOnly(['name','dose','instructions','intervalMinutes','periodMinutes','maxDoses'])
-        && request.resource.data.name is string && request.resource.data.name.size() > 0
-        && request.resource.data.dose is string && request.resource.data.dose.size() > 0
-        && request.resource.data.instructions is string && request.resource.data.instructions.size() > 0
-        && request.resource.data.intervalMinutes is int && request.resource.data.intervalMinutes > 0
-        && request.resource.data.periodMinutes is int && request.resource.data.periodMinutes >= request.resource.data.intervalMinutes && request.resource.data.periodMinutes <= 10080
-        && request.resource.data.maxDoses is int && request.resource.data.maxDoses > 0 && request.resource.data.maxDoses <= 100
+      function validFields(d) {
+        return d.keys().hasAll(['name','dose','instructions','intervalMinutes','periodMinutes','maxDoses'])
+        && d.name is string && d.name.size() > 0
+        && d.dose is string && d.dose.size() > 0
+        && d.instructions is string && d.instructions.size() > 0
+        && d.intervalMinutes is int && d.intervalMinutes > 0
+        && d.periodMinutes is int && d.periodMinutes >= d.intervalMinutes && d.periodMinutes <= 10080
+        && d.maxDoses is int && d.maxDoses > 0 && d.maxDoses <= 100
         ;
+      }
+      function validRevision(d,old) {
+        let past = old.get('revisions',[]);
+        let snapshot = {'dose':old.dose,'instructions':old.instructions,'intervalMinutes':old.intervalMinutes,
+          'periodMinutes':old.periodMinutes,'maxDoses':old.maxDoses,'reason':old.get('reason',''),
+          'changedAt':old.get('changedAt',null),'actor':old.get('actor','')};
+        return d.keys().hasOnly(['name','dose','instructions','intervalMinutes','periodMinutes','maxDoses','reason','actor','changedAt','revisions'])
+          && d.name == old.name && d.actor == request.auth.uid && d.changedAt == request.time
+          && d.reason is string && d.reason.size() > 0 && d.reason.size() <= 1000
+          && d.revisions == past.concat([snapshot]);
+      }
+      allow create: if owner() && validFields(request.resource.data)
+        && request.resource.data.keys().hasOnly(['name','dose','instructions','intervalMinutes','periodMinutes','maxDoses']);
+      allow update: if owner() && validFields(request.resource.data)
+        && !existsAfter(/databases/$(database)/documents/prnGuards/$(id))
+        && !existsAfter(/databases/$(database)/documents/prnStops/$(id))
+        && validRevision(request.resource.data,resource.data);
     }
     match /prnStops/{id} {
       allow read: if owner() || activeMember();
@@ -172,7 +188,7 @@ service cloud.firestore {
       function validGuard() {
         let d = request.resource.data;
         let p = prescription();
-        return writer() && !existsAfter(/databases/$(database)/documents/prnStops/$(id))
+        return writer() && p.periodMinutes >= p.intervalMinutes && !existsAfter(/databases/$(database)/documents/prnStops/$(id))
           && d.keys().hasOnly(['lastAt','event','count'])
           && d.lastAt == request.time && d.event is string && d.event.matches('[A-Za-z0-9]{20}')
           && d.count is int
