@@ -21,5 +21,8 @@
     "firebase": "13.5.0",
     "firebase-tools": "15.39.0",
     "playwright-core": "1.65.2"
+  },
+  "dependencies": {
+    "firebase-admin": "14.6.0"
   }
 }
