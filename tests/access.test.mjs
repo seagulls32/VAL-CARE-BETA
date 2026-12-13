@@ -525,6 +525,10 @@ test('four role browser access to fictional shared care records',async()=>{
      const form=page.locator('#marCorrection');
      assert.match(await form.locator('h3').innerText(),/Fictional revised dose · 2030-01-02 at 08:30/);
      assert.match(await form.locator('aside').innerText(),/Fictional instructions/);
+     await form.locator('[value=resolved]').check();
+     assert.equal(await form.locator('[name=actual]').inputValue(),'');
+     await form.locator('select').selectOption('Refused');
+     assert.match(await form.locator('#reviewHint').innerText(),/separate administrator review/);
      await form.locator('select').selectOption('Given');
      await form.locator('[name=actual]').fill('08:45');
      await form.locator('[name=notes]').fill('Fictional follow-up');
@@ -543,9 +547,25 @@ test('four role browser access to fictional shared care records',async()=>{
      await form.locator('[name=reason]').fill('   ');
      await form.locator('button').click();
      assert.match(messages[0],/reason for the correction/);
+     await form.locator('[value=open]').check();
+     assert.ok(await form.locator('select').isHidden());
+     await form.locator('[name=notes]').fill('Fictional delay');
+     await form.locator('[name=reason]').fill('Waiting for update');
+     await form.locator('button').click();
+     assert.match(messages[1],/Keep warning open/);
+     await revisedRow.getByText('Review reason',{exact:true}).waitFor({state:'attached'});
+     assert.match(await revisedRow.textContent(),/Review reason Waiting for update/);
+     const delayedWarning=page.locator('#dashAlerts button').filter({hasText:'Fictional revised tablet'});
+     await delayedWarning.waitFor();
+     await revisedRow.locator('[data-correct]').click();
+     await form.locator('[value=resolved]').check();
+     await form.locator('select').selectOption('Given');
+     await form.locator('[name=actual]').fill('08:45');
+     await form.locator('[name=notes]').fill('Fictional follow-up');
      await form.locator('[name=reason]').fill('Fictional delay resolved');
      await form.locator('button').click();
-     assert.match(messages[1],/Given at 08:45.*Fictional revised dose.*08:30/);
+     await delayedWarning.waitFor({state:'detached'});
+     assert.match(messages[2],/Given at 08:45.*Fictional revised dose.*08:30/);
      await revisedRow.locator('p').first().filter({hasText:'Fictional follow-up'}).waitFor();
      assert.equal((await getDoc(original)).data().status,'Delayed');
     }
