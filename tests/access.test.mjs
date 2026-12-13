@@ -424,10 +424,11 @@ test('four role browser access to fictional shared care records',async()=>{
     await page.locator('#loginform input[name=email]').fill(email);
     await page.locator('#loginform input[name=password]').fill(password);
     await page.locator('#loginform button').click();
-    await page.getByText('Signed in as '+role+'. Separate from legacy records and MAR.',{exact:true}).waitFor();
+    await page.getByText('Signed in as '+role+'. Earlier records are separate.',{exact:true}).waitFor();
   assert.equal(await page.locator('#shared .fold[open]').count(),0);
     assert.equal(await page.locator('#sharedFormFold').count(),role==='Family'?0:1);
-    await page.locator('#quick').getByText('PRN').click();
+    assert.doesNotMatch(await page.locator('#quick').innerText(),/\b(PRN|MAR)\b/);
+    await page.locator('#quick').getByText('When needed').click();
     const prn=page.locator('article').filter({hasText:'Fictional rehearsal PRN'});
     await prn.waitFor();
     assert.match(await prn.textContent(),/1 hour between doses. Maximum 4 doses in any 24 hours/);
@@ -437,7 +438,7 @@ test('four role browser access to fictional shared care records',async()=>{
     if(role==='Carer'){
      const accept=dialog=>dialog.accept(dialog.type()==='prompt'?'Fictional reason':undefined);
      page.on('dialog',accept);
-     await prn.getByRole('button',{name:'Record PRN administration'}).click();
+     await prn.getByRole('button',{name:'Record dose given'}).click();
      await prn.getByText(/Last recorded .UK./).waitFor();
      page.off('dialog',accept);
      await page.locator('#addShift').click();
@@ -594,8 +595,9 @@ test('fictional shared care synchronises across independent phone and tablet bro
    await page.locator('#loginform input[name=email]').fill(email);
    await page.locator('#loginform input[name=password]').fill(password);
    await page.locator('#loginform button').click();
-  await page.locator('#expandAll').click();
-   await page.getByText('Signed in as '+role+'. Separate from legacy records and MAR.',{exact:true}).waitFor();
+   await page.locator('#sharedFormFold > summary').click();
+   await page.locator('#sharedListFold > summary').click();
+   await page.getByText('Signed in as '+role+'. Earlier records are separate.',{exact:true}).waitFor();
    pages.push(page);uids.push(localId);
   }
   for(const i of [0,1]){
@@ -654,13 +656,13 @@ test('privileged browser sessions expire after ten minutes and hide care records
     await page.locator('#loginform input[name=email]').fill(email);
     await page.locator('#loginform input[name=password]').fill(password);
     await page.locator('#loginform button').click();
-    await page.getByText('Signed in as '+role+'. Separate from legacy records and MAR.',{exact:true}).waitFor();
+    await page.getByText('Signed in as '+role+'. Earlier records are separate.',{exact:true}).waitFor();
     const remaining=await page.evaluate(uid=>Number(sessionStorage.getItem('val-care-idle:'+uid))-Date.now(),localId);
     assert.ok(remaining>590000&&remaining<=600000);
     const deadline=await page.evaluate(uid=>sessionStorage.getItem('val-care-idle:'+uid),localId);
     await page.clock.fastForward(120000);
     await page.reload();
-    await page.getByText('Signed in as '+role+'. Separate from legacy records and MAR.',{exact:true}).waitFor();
+    await page.getByText('Signed in as '+role+'. Earlier records are separate.',{exact:true}).waitFor();
     assert.equal(await page.evaluate(uid=>sessionStorage.getItem('val-care-idle:'+uid),localId),deadline);
     const afterReload=await page.evaluate(uid=>Number(sessionStorage.getItem('val-care-idle:'+uid))-Date.now(),localId);
     await page.clock.fastForward(afterReload-30000);
@@ -728,7 +730,7 @@ test('family browser displays multiple revision warning and full fictional audit
   await page.locator('#loginform input[name=password]').fill(password);
   await page.locator('#loginform button').click();
   await page.locator('#quick').getByText('Notes').click();
-  await page.getByText('Signed in as Family. Separate from legacy records and MAR.',{exact:true}).waitFor();
+  await page.getByText('Signed in as Family. Earlier records are separate.',{exact:true}).waitFor();
   const article=page.locator('#sharedList article').filter({hasText:tag});
   await page.locator('#reviewNotes').waitFor();
   assert.equal(await article.count(),0);
@@ -787,11 +789,16 @@ test('phone and tablet handover preserves drafts and shows a saved observation o
   await note.fill('');
   await form.locator('select').selectOption({label:'Health & wellbeing'});
   await note.fill('Fictional evening observation');
-  await page.locator('#collapseAll').tap();
+  assert.equal(await page.locator('#expandAll,#collapseAll').count(),0);
+  const heading=page.locator('#sharedFormFold > summary');
+  await page.locator('#sharedPrnFold > summary').tap();
+  await heading.tap();
   assert.ok(await note.isHidden());
-  await page.locator('#expandAll').tap();
+  assert.ok(await page.locator('#sharedPrn').isVisible());
+  await heading.tap();
   assert.equal(await note.inputValue(),'Fictional evening observation');
-  await page.locator('#shiftNotes summary').tap();
+  await page.locator('#sharedPrnFold > summary').tap();
+  assert.ok(await note.isVisible());
   await page.locator('#sharedDate').fill('2031-01-09');
   page.once('dialog',d=>d.dismiss());
   await page.locator('#addShift').tap();
@@ -799,7 +806,7 @@ test('phone and tablet handover preserves drafts and shows a saved observation o
   await form.locator('[name=date]').fill('2031-01-09');
   await form.locator('[name=time]').fill('21:15');
   assert.ok(await form.locator('[name=fluid]').isHidden());
-  for(const label of ['MAR','PRN','Notes','Write']){
+  for(const label of ['Scheduled','When needed','Notes','Write']){
    await page.locator('#quick').getByText(label,{exact:true}).tap();
    assert.equal(await note.inputValue(),'Fictional evening observation');
   }
@@ -860,7 +867,7 @@ test('phone and tablet handover preserves drafts and shows a saved observation o
   await page.locator('#sharedDate').fill(date);await page.locator('#jumpMar').tap();
   const outcome=page.locator('#marRows article').filter({hasText:'Fictional clock test'}).locator('.outcome');
   await outcome.getByText('Pending',{exact:true}).waitFor();
-  await page.locator('#collapseAll').tap();
+  await page.locator('#sharedMarFold > summary').tap();
   await page.clock.fastForward(130000);
   await page.locator('#dashAlerts').getByText(/overdue/).waitFor();
   assert.ok(await outcome.isHidden());

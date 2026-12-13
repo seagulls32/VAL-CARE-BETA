@@ -47,14 +47,28 @@ html{scroll-padding-top:64px}
 #sharedSummary small{display:block;margin-top:4px}
 #dashAlerts:not(:empty),#prnAlert:not(:empty),#flagAlert:not(:empty){background:#fff0d5;border-left:4px solid #9a5100;color:#6b3800;padding:10px;margin:8px 0;font-weight:650}
 #dashAlerts:not(:empty){background:#fff0ee;color:#8c2631;border-color:#ae3949}
-#foldTools{display:flex;gap:8px;margin:8px 0}
-#foldTools button,#sharedSummary #jumpList,#sharedSummary #addShift{flex:1;background:white;color:#234653;padding:8px;min-height:44px}
+#sharedSummary #jumpList,#sharedSummary #addShift{flex:1;background:white;color:#234653;padding:8px;min-height:44px}
 #shiftNotes{padding:0 8px}
 #adminFold{max-width:850px;margin:auto;background:white}
 #shared .fold .metric{font-size:16px}
 #sharedSummary label{display:flex;align-items:center;gap:10px}
 #sharedDate{flex:1;width:auto;margin:0}
-</style><header><h2>Val's Care Record</h2>Beta 0.15 · Development candidate</header><aside>Fictional data only. Shared care pilot; not approved for actual care.</aside><main><section id="login"><form id="loginform"><h2>Account sign-in</h2><input name="email" type="email" autocomplete="username" autocapitalize="none" placeholder="Email" required><input name="password" type="password" autocomplete="current-password" placeholder="Password" required><button>Sign in</button></form>
+#quick button{flex:1 1 auto;padding:4px 2px;line-height:1.2}
+#quick{flex-wrap:nowrap}
+@media(max-width:380px){#quick button{font-size:13px}#quick{padding:4px 2px;gap:2px}}
+@media(max-width:335px){#quick{flex-wrap:wrap}#quick button{flex:1 0 30%}html{scroll-padding-top:108px}}
+:is(.fold,#adminFold,#shiftNotes,#marReview,.delayNote)>summary{
+ display:block;list-style:none;position:relative;box-sizing:border-box;min-height:48px;
+ padding:14px 36px 14px 12px;cursor:pointer;overflow-wrap:anywhere
+}
+:is(.fold,#adminFold,#shiftNotes,#marReview,.delayNote)>summary::-webkit-details-marker{display:none}
+:is(.fold,#adminFold,#shiftNotes,#marReview,.delayNote)>summary::after{
+ content:"";position:absolute;right:16px;top:50%;width:8px;height:8px;
+ border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(-50%) rotate(-45deg)
+}
+:is(.fold,#adminFold,#shiftNotes,#marReview,.delayNote)[open]>summary::after{transform:translateY(-70%) rotate(45deg)}
+summary:focus-visible{outline:3px solid #ae6600;outline-offset:-3px}
+</style><header><h2>Val's Care Record</h2>Beta 0.16 · Development candidate</header><aside>Fictional data only. Shared care pilot; not approved for actual care.</aside><main><section id="login"><form id="loginform"><h2>Account sign-in</h2><input name="email" type="email" autocomplete="username" autocapitalize="none" placeholder="Email" required><input name="password" type="password" autocomplete="current-password" placeholder="Password" required><button>Sign in</button></form>
 <button type="button" id="forgot" style="margin-top:10px;background:white;color:#234653">Forgot password?</button>
 <p id="resetMessage" role="status"></p>
 <small>Keep this tab open. If you switch apps, return to this tab to continue.</small></section><aside id="connectionWarning" role="alert" hidden>Offline — connection lost. Saving is unavailable until the connection returns.</aside><p id="status" role="status"></p><button id="logout" hidden>Sign out</button></main><main id="shared" hidden></main><div id="app" hidden><details id="adminFold"><summary>Administration and earlier records</summary><nav id="nav"></nav><main id="view"></main></details></div><script type="module">
@@ -77,7 +91,7 @@ let sharedAudit=[],sharedRecords=[],names=new Map();
 const authorName=id=>id===ownerUid?'Administrator':names.get(id)||'Unknown user';
 let data=null,day=today(),tab='Overview',edit=null,busy=false,filters={date:'',who:'',type:''};const opt=(a,v)=>a.map(x=>`<option ${x===v?'selected':''}>${E(x)}</option>`).join('');const go=t=>{tab=t;edit=null;render()};window.go=go;window.setDay=v=>{day=v;render()};window.editEntry=id=>{edit=id;tab='Add entry';render()};
 const dateField=()=>`<input aria-label="Record date" type=date value="${E(day)}" onchange="setDay(this.value)">`;
-function render(){if(!data)return;let {records,meds,audit}=data;if(['Overview','Care records'].includes(tab))records=[...records,...sharedRecords.map(x=>({...x,shared:true}))];let r=records.filter(x=>x.date===day),m=meds.filter(x=>x.date===day),h='';$('nav').innerHTML=['Overview','Care records','Add entry','MAR','Audit','Users'].map(t=>`<button onclick="go('${t}')">${t}</button>`).join('');if(tab==='Overview'){h=`<section><h2>Daily overview</h2>${dateField()}<div class=grid><div>Fluids<div class=metric>${r.filter(x=>!x.voided).reduce((s,x)=>s+Number(x.fluid||0),0)} ml</div></div><div>Medication given<div class=metric>${m.filter(x=>x.status==='Given').length}/${m.length}</div></div><div>Care entries<div class=metric>${r.filter(x=>!x.voided).length}</div></div><div>Active accounts<div class=metric>${activeCount===null?'—':activeCount}</div></div></div><p class=refused>${m.filter(x=>['Refused','Omitted'].includes(x.status)).length} medication refusals / omissions</p></section><section><h3>Seven-day hydration history</h3>${Array.from({length:7},(_,i)=>{let d=new Date(day+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+i-6);let date=d.toISOString().slice(0,10),n=records.filter(x=>x.date===date&&!x.voided).reduce((s,x)=>s+Number(x.fluid||0),0);return `<p>${uk(date)} · ${n} ml<br><progress max=2000 value=${n} style="width:100%"></progress></p>`}).join('')}<small>Recorded amounts, not clinical targets.</small></section>`}else if(tab==='Care records'){h=`<section><h2>Care timeline</h2>${dateField()}${r.sort((a,b)=>b.time.localeCompare(a.time)).map(x=>x.shared?sharedTimelineCard(x):`<article class="${x.voided?'voided':''}"><b>${E(x.category)} · ${E(x.time)}</b><p>${E((x.tasks||[]).join(', '))}</p><p>${E(x.notes)}</p>${x.action?`<p>Follow-up: ${E(x.action)}</p>`:''}<small>${E(x.by)} · ${E(x.status)} ${x.fluid?' · '+E(x.fluid)+' ml':''}</small><p>${x.voided?'Entered in error: '+E(x.reason):`<button onclick="editEntry(${Number(x.id)})">Correct</button> <button onclick="voidEntry(${Number(x.id)})">Void</button>`}</p></article>`).join('')||'No entries'}</section>`}else if(tab==='Add entry'){let x=records.find(r=>r.id===edit)||{};h=`<section><h2>${edit?'Correct':'Add'} care entry</h2><form id=entry><label>Date<input name=date type=date required value="${E(x.date||today())}"></label><label>Time<input name=time type=time required value="${E(x.time||now())}"></label><label>Category<select name=category>${opt(cats,x.category)}</select></label><div id=tasks></div><label>Outcome<select name=status>${opt(['Recorded','Completed','Declined','Assistance required','Concern','Not required'],x.status)}</select></label><label id=fluidLabel>Fluid consumed (ml)<input name=fluid type=number min=0 value="${E(x.fluid||0)}"></label><label>Observations<textarea name=notes>${E(x.notes)}</textarea></label><label>Action / follow-up<textarea name=action>${E(x.action)}</textarea></label>${edit?'<label>Reason for correction<input name=reason required></label>':''}<button>Save entry</button> <button type=button onclick="go('Care records')">Discard changes</button></form></section>`}else if(tab==='MAR'){h=`<section><h2>Medication record</h2>${dateField()}${m.map(x=>`<article><b>${E(x.name)} · ${E(x.due)}</b><p>${E(x.dose)} · <b class="${E(x.status.toLowerCase())}">${E(x.status)}</b> · ${E(x.actual)}</p><small>${x.status==='Pending'?'':E(x.by)} ${E(x.notes)}</small><p><button onclick="medForm(${Number(x.id)})">${x.status==='Pending'?'Record outcome':'Correct record'}</button></p></article>`).join('')||'No medication scheduled in demo data.'}<div id=medform></div></section>`}else if(tab==='Users'){h='<section id=usersPanel>Loading users…</section>'}else if(tab==='Audit'){h=auditPanel([...audit,...sharedAudit]);}$('view').innerHTML=h;if(tab==='Audit')bindAudit();if(tab==='Users')loadUsers();if(tab==='Add entry'){let f=$('entry'),x=records.find(r=>r.id===edit)||{};function fields(selected=[]){let a=tasks[f.category.value]||[];$('tasks').innerHTML=a.length?`<fieldset><legend>Care tasks recorded</legend>${a.map(t=>`<label><input type=checkbox name=tasks value="${E(t)}" ${selected.includes(t)?'checked':''}> ${E(t)}</label>`).join('')}</fieldset>`:'';let show=f.category.value==='Food & drink';$('fluidLabel').hidden=!show;$('fluidLabel').style.display=show?'block':'none';f.fluid.disabled=!show}fields(x.tasks||[]);f.category.onchange=()=>fields();f.onsubmit=saveEntry}}
+function render(){if(!data)return;let {records,meds,audit}=data;if(['Overview','Care records'].includes(tab))records=[...records,...sharedRecords.map(x=>({...x,shared:true}))];let r=records.filter(x=>x.date===day),m=meds.filter(x=>x.date===day),h='';$('nav').innerHTML=['Overview','Care records','Add entry','Earlier medication','Audit','Users'].map(t=>`<button onclick="go('${t}')">${t}</button>`).join('');if(tab==='Overview'){h=`<section><h2>Daily overview</h2>${dateField()}<div class=grid><div>Fluids<div class=metric>${r.filter(x=>!x.voided).reduce((s,x)=>s+Number(x.fluid||0),0)} ml</div></div><div>Medication given<div class=metric>${m.filter(x=>x.status==='Given').length}/${m.length}</div></div><div>Care entries<div class=metric>${r.filter(x=>!x.voided).length}</div></div><div>Active accounts<div class=metric>${activeCount===null?'—':activeCount}</div></div></div><p class=refused>${m.filter(x=>['Refused','Omitted'].includes(x.status)).length} medication refusals / omissions</p></section><section><h3>Seven-day hydration history</h3>${Array.from({length:7},(_,i)=>{let d=new Date(day+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+i-6);let date=d.toISOString().slice(0,10),n=records.filter(x=>x.date===date&&!x.voided).reduce((s,x)=>s+Number(x.fluid||0),0);return `<p>${uk(date)} · ${n} ml<br><progress max=2000 value=${n} style="width:100%"></progress></p>`}).join('')}<small>Recorded amounts, not clinical targets.</small></section>`}else if(tab==='Care records'){h=`<section><h2>Care timeline</h2>${dateField()}${r.sort((a,b)=>b.time.localeCompare(a.time)).map(x=>x.shared?sharedTimelineCard(x):`<article class="${x.voided?'voided':''}"><b>${E(x.category)} · ${E(x.time)}</b><p>${E((x.tasks||[]).join(', '))}</p><p>${E(x.notes)}</p>${x.action?`<p>Follow-up: ${E(x.action)}</p>`:''}<small>${E(x.by)} · ${E(x.status)} ${x.fluid?' · '+E(x.fluid)+' ml':''}</small><p>${x.voided?'Entered in error: '+E(x.reason):`<button onclick="editEntry(${Number(x.id)})">Correct</button> <button onclick="voidEntry(${Number(x.id)})">Void</button>`}</p></article>`).join('')||'No entries'}</section>`}else if(tab==='Add entry'){let x=records.find(r=>r.id===edit)||{};h=`<section><h2>${edit?'Correct':'Add'} care entry</h2><form id=entry><label>Date<input name=date type=date required value="${E(x.date||today())}"></label><label>Time<input name=time type=time required value="${E(x.time||now())}"></label><label>Category<select name=category>${opt(cats,x.category)}</select></label><div id=tasks></div><label>Outcome<select name=status>${opt(['Recorded','Completed','Declined','Assistance required','Concern','Not required'],x.status)}</select></label><label id=fluidLabel>Fluid consumed (ml)<input name=fluid type=number min=0 value="${E(x.fluid||0)}"></label><label>Observations<textarea name=notes>${E(x.notes)}</textarea></label><label>Action / follow-up<textarea name=action>${E(x.action)}</textarea></label>${edit?'<label>Reason for correction<input name=reason required></label>':''}<button>Save entry</button> <button type=button onclick="go('Care records')">Discard changes</button></form></section>`}else if(tab==='Earlier medication'){h=`<section><h2>Medication record</h2>${dateField()}${m.map(x=>`<article><b>${E(x.name)} · ${E(x.due)}</b><p>${E(x.dose)} · <b class="${E(x.status.toLowerCase())}">${E(x.status)}</b> · ${E(x.actual)}</p><small>${x.status==='Pending'?'':E(x.by)} ${E(x.notes)}</small><p><button onclick="medForm(${Number(x.id)})">${x.status==='Pending'?'Record outcome':'Correct record'}</button></p></article>`).join('')||'No medication scheduled in demo data.'}<div id=medform></div></section>`}else if(tab==='Users'){h='<section id=usersPanel>Loading users…</section>'}else if(tab==='Audit'){h=auditPanel([...audit,...sharedAudit]);}$('view').innerHTML=h;if(tab==='Audit')bindAudit();if(tab==='Users')loadUsers();if(tab==='Add entry'){let f=$('entry'),x=records.find(r=>r.id===edit)||{};function fields(selected=[]){let a=tasks[f.category.value]||[];$('tasks').innerHTML=a.length?`<fieldset><legend>Care tasks recorded</legend>${a.map(t=>`<label><input type=checkbox name=tasks value="${E(t)}" ${selected.includes(t)?'checked':''}> ${E(t)}</label>`).join('')}</fieldset>`:'';let show=f.category.value==='Food & drink';$('fluidLabel').hidden=!show;$('fluidLabel').style.display=show?'block':'none';f.fluid.disabled=!show}fields(x.tasks||[]);f.category.onchange=()=>fields();f.onsubmit=saveEntry}}
 function sharedTimelineCard(x){
  const state=x.voided?'Entered in error':x.kind==='correction'?'Corrected':'Shared care';
  return `<article class="${x.voided?'voided':''}">
@@ -110,7 +124,7 @@ function auditPanel(events){
  const actions=[...new Set(rows.map(x=>x.a.action))];
  if(filters.type&&!actions.includes(filters.type))actions.push(filters.type);
  return `<section id="auditPanel"><h2>Audit history</h2>
- <p>Filter the events below. Shared medication changes appear in the MAR and PRN histories.</p>
+ <p>Filter the events below. Check each medicine’s history for changes.</p>
  <label>Date saved (UK)<input name=date type=date value="${E(filters.date)}"></label>
  <label>Date of care<input name=care type=date value="${E(filters.care)}"></label>
  <label>Recorded by<select name=who><option value="">All users</option>${choices.join('')}</select></label>
@@ -142,7 +156,7 @@ function log(d,action,before,after){d.audit.unshift({who:'Administrator',when:ne
 async function commit(mut){if(!navigator.onLine){status('Offline — changes not saved.');return false;}if(busy||!data||!auth.currentUser||idleExpired)return false;busy=true;let original=data,uid=auth.currentUser.uid;try{let next=JSON.parse(JSON.stringify(original));mut(next);await runTransaction(db,async tx=>{let snap=await tx.get(ref);if(!snap.exists()||snap.data().revision!==original.revision)throw Error('Records changed in another session. Sign out and back in.');next.revision=original.revision+1;tx.set(ref,next)});if(auth.currentUser?.uid!==uid)return false;data=next;status('Saved to Firebase.');return true}catch(e){status('Save failed: '+e.message);return false}finally{busy=false}}
 async function saveEntry(e){e.preventDefault();let f=e.target,fd=new FormData(f),v=Object.fromEntries(fd),old=data.records.find(r=>r.id===edit);if(old&&(!v.reason?.trim()||!confirm('Confirm correction to this care entry?')))return;let x={...old,...v,tasks:fd.getAll('tasks'),id:old?.id||Date.now(),fluid:v.category==='Food & drink'?Number(v.fluid||0):0,by:'Administrator'};if(await commit(d=>{if(old)d.records=d.records.map(r=>r.id===old.id?x:r);else d.records.push(x);log(d,old?'Care correction':'Care entry added',old,x)})){day=x.date;go('Care records')}}
 window.voidEntry=async id=>{let old=data.records.find(r=>r.id===id);if(!old||old.voided)return;let reason=prompt('Reason for marking this entry as entered in error:');if(!reason?.trim()||!confirm('Confirm void? Entry will remain in history but be excluded from totals.'))return;let x={...old,voided:true,reason:reason.trim()};if(await commit(d=>{d.records=d.records.map(r=>r.id===id?x:r);log(d,'Care entry voided',old,x)}))render()};
-window.medForm=id=>{let x=data.meds.find(m=>m.id===id);$('medform').innerHTML=`<form id=med><h3>${E(x.name)} · ${E(x.due)}</h3><label>Outcome<select name=status required><option value="">Choose outcome</option>${opt(['Given','Refused','Omitted','Delayed','Not required'],x.status)}</select></label><label>Actual / observation time<input type=time name=actual required value="${E(x.actual||now())}"></label><label>Notes / reason<textarea name=notes ${x.status!=='Pending'?'required':''}></textarea></label><button>Confirm and save</button> <button type=button onclick="go('MAR')">Discard changes</button></form>`;$('medform').scrollIntoView();$('med').onsubmit=async e=>{e.preventDefault();let v=Object.fromEntries(new FormData(e.target));if((x.status!=='Pending'||v.status!=='Given')&&!v.notes.trim()){alert('Enter a reason or notes.');return}if(!confirm(`Confirm ${v.status} for ${x.name}, scheduled ${x.due}?`))return;let next={...x,...v,by:'Administrator'};if(await commit(d=>{d.meds=d.meds.map(m=>m.id===id?next:m);log(d,x.status==='Pending'?'Medication outcome':'Medication correction',x,next)}))render()}};
+window.medForm=id=>{let x=data.meds.find(m=>m.id===id);$('medform').innerHTML=`<form id=med><h3>${E(x.name)} · ${E(x.due)}</h3><label>Outcome<select name=status required><option value="">Choose outcome</option>${opt(['Given','Refused','Omitted','Delayed','Not required'],x.status)}</select></label><label>Actual / observation time<input type=time name=actual required value="${E(x.actual||now())}"></label><label>Notes / reason<textarea name=notes ${x.status!=='Pending'?'required':''}></textarea></label><button>Confirm and save</button> <button type=button onclick="go('Earlier medication')">Discard changes</button></form>`;$('medform').scrollIntoView();$('med').onsubmit=async e=>{e.preventDefault();let v=Object.fromEntries(new FormData(e.target));if((x.status!=='Pending'||v.status!=='Given')&&!v.notes.trim()){alert('Enter a reason or notes.');return}if(!confirm(`Confirm ${v.status} for ${x.name}, scheduled ${x.due}?`))return;let next={...x,...v,by:'Administrator'};if(await commit(d=>{d.meds=d.meds.map(m=>m.id===id?next:m);log(d,x.status==='Pending'?'Medication outcome':'Medication correction',x,next)}))render()}};
 
 const roles=['Administrator','Care Manager','Carer','Family'];
 const ownerUid='KXf54fJkK7OIdUtRZUFQY1RmHQo1';
@@ -203,9 +217,9 @@ function closeShared(){
   if($('adminFold').open)openFolds.add('adminFold');
  }
 $("quick")?.remove();stopMar();stopMar=()=>{};stopCount();stopCount=()=>{};activeCount=null;stopNames();stopNames=()=>{};names.clear();sharedAudit=[];sharedRecords=[];if(data&&['Audit','Overview','Care records'].includes(tab))render();sharedEpoch++;stopShared();stopShared=()=>{};$('shared').hidden=true;$('shared').replaceChildren();}
-function openShared(user,role){closeShared();const epoch=sharedEpoch, panel=$('shared'), writable=role!=='Family', supervisor=['Administrator','Care Manager'].includes(role);panel.hidden=false;panel.innerHTML=`<section><h2>Care dashboard</h2><p>Signed in as ${E(role)}. Separate from legacy records and MAR.</p><p id=sharedStatus>Waiting for server…</p><div id=sharedSummary></div>
+function openShared(user,role){closeShared();const epoch=sharedEpoch, panel=$('shared'), writable=role!=='Family', supervisor=['Administrator','Care Manager'].includes(role);panel.hidden=false;panel.innerHTML=`<section><h2>Care dashboard</h2><p>Signed in as ${E(role)}. Earlier records are separate.</p><p id=sharedStatus>Waiting for server…</p><div id=sharedSummary></div>
 <div id=prnAlert role=status></div>
-<div id=foldTools><button id=expandAll>Expand all</button><button id=collapseAll>Collapse all</button></div><div id=savedNote role=status></div><div id=sharedForm></div><div id=sharedList></div><section id=sharedMar></section></section>`;const live=()=>epoch===sharedEpoch&&auth.currentUser?.uid===user.uid;let entries=[],serverReady=false,sharedDay=today();
+<div id=savedNote role=status></div><div id=sharedForm></div><div id=sharedList></div><section id=sharedMar></section></section>`;const live=()=>epoch===sharedEpoch&&auth.currentUser?.uid===user.uid;let entries=[],serverReady=false,sharedDay=today();
 let refreshDashboard=()=>{};
 stopMar=openMar(user,role,live,()=>sharedDay,fn=>{refreshDashboard=fn;});
 const quick=document.createElement('nav');
@@ -222,17 +236,11 @@ function fold(id,label){
  el.before(box);
  box.append(el);
 }
-fold('sharedMar','Scheduled medication · MAR <span id="marDay"></span>');
-fold('sharedPrn','As needed · PRN <span id="prnCount"></span>');
+fold('sharedMar','Scheduled medication <span id="marDay"></span>');
+fold('sharedPrn','Medication when required <span id="prnCount"></span>');
 if(writable)fold('sharedForm','Write a care note');
 fold('sharedList','Care notes <span id="listCount"></span>');
 $('adminFold').open=user.uid===ownerUid&&openFolds.has('adminFold');
-function allSections(open){
- for(const section of panel.querySelectorAll('.fold,#shiftNotes'))section.open=open;
- if(user.uid===ownerUid)$('adminFold').open=open;
-}
-$('expandAll').onclick=()=>allSections(true);
-$('collapseAll').onclick=()=>allSections(false);
 function jump(id){
  if(!live())return;
  const el=$(id);
@@ -247,7 +255,7 @@ function showEditor(open){
  $('sharedEdit').hidden=!open;
  $('newNote').hidden=open;
 }
-const links=[['shared','Home'],['sharedList','Notes'],...(writable?[['sharedForm','Write']]:[]),['sharedMar','MAR'],['sharedPrn','PRN']];
+const links=[['shared','Home'],['sharedList','Notes'],...(writable?[['sharedForm','Write']]:[]),['sharedMar','Scheduled'],['sharedPrn','When needed']];
 if(user.uid===ownerUid)links.push(['app','Admin']);
 for(const [id,title] of links){
  const button=document.createElement('button');
@@ -404,7 +412,7 @@ function openPrn(panel,user,role,live,report=()=>{}){
  let rows=[[],[],[],[]],ready=[false,false,false,false],busy=false;
  const active=()=>live()&&!idleExpired&&navigator.onLine&&ready.every(Boolean)&&!busy;
  const owner=user.uid===ownerUid;
- async function save(fn){if(!active())return;busy=true;draw();try{await fn();}catch(err){if(live())alert('PRN not saved: '+err.message);}finally{busy=false;if(live())draw();}}
+ async function save(fn){if(!active())return;busy=true;draw();try{await fn();}catch(err){if(live())alert('Medication record not saved: '+err.message);}finally{busy=false;if(live())draw();}}
  const duration=m=>m%60?m+' minute'+(m===1?'':'s'):m/60+' hour'+(m===60?'':'s');
  const summary=p=>'Wait at least '+duration(p.intervalMinutes)+' between doses. Maximum '+p.maxDoses+(p.maxDoses===1?' dose':' doses')+' in any '+duration(p.periodMinutes)+'.';
  const form=document.createElement('form');
@@ -468,16 +476,16 @@ function openPrn(panel,user,role,live,report=()=>{}){
    });
    return;
   }
-  save(async()=>{const bytes=new TextEncoder().encode(name.toLowerCase());const hash=await crypto.subtle.digest('SHA-256',bytes);const id=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');await runTransaction(db,async tx=>{const p=doc(db,'prnPrescriptions',id);if((await tx.get(p)).exists())throw Error('Matching PRN already exists');tx.set(p,{name,dose,instructions,intervalMinutes,periodMinutes,maxDoses});});form.reset();});
+  save(async()=>{const bytes=new TextEncoder().encode(name.toLowerCase());const hash=await crypto.subtle.digest('SHA-256',bytes);const id=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');await runTransaction(db,async tx=>{const p=doc(db,'prnPrescriptions',id);if((await tx.get(p)).exists())throw Error('This medicine is already listed');tx.set(p,{name,dose,instructions,intervalMinutes,periodMinutes,maxDoses});});form.reset();});
  };
  let refresh=[];
  const timer=setInterval(()=>{if(live())refresh.forEach(fn=>fn());},1000);
  function draw(){
   if(!live())return;
   refresh=[];
-  report('',errors.length?'PRN records unavailable.':!ready.every(Boolean)?'Checking PRN records…':'');
-  panel.innerHTML='<h3>PRN medication — fictional pilot only</h3><p>Fixed doses only. Check the prescription and all other medication records before administration. This pilot is not approved for real care.</p>';
-  if(errors.length){medicationUnavailable(panel,'PRN',errors);return;}
+  report('',errors.length?'Records for medication when required are unavailable.':!ready.every(Boolean)?'Checking medication when required…':'');
+  panel.innerHTML='<h3>Medication when required — fictional pilot only</h3><p>Fixed doses only. Check the prescription and all other medication records before administration. This pilot is not approved for real care.</p>';
+  if(errors.length){medicationUnavailable(panel,'Medication when required',errors);return;}
   if(!ready.every(Boolean)){panel.append('Awaiting server confirmation');return;}
   const [prescriptions,guards,events,stops]=rows;
   let activeCount=0,issues=0;
@@ -509,7 +517,7 @@ function openPrn(panel,user,role,live,report=()=>{}){
     update();
    }
    if(usable&&role!=='Family'){
-    b.textContent='Record PRN administration';article.append(b);
+    b.textContent='Record dose given';article.append(b);
     b.onclick=()=>{if(!active())return;const reason=prompt('Why was it given? Describe the symptoms.')?.trim();if(!reason||reason.length>2000||!confirm('Record administration of '+p.name+' '+p.dose+' now?'))return;save(async()=>{const guard=doc(db,'prnGuards',p.id),event=doc(collection(db,'prnEvents'));await runTransaction(db,async tx=>{const [old,stopped]=await Promise.all([tx.get(guard),tx.get(doc(db,'prnStops',p.id))]);if(stopped.exists())throw Error('Prescription discontinued');const current=(await tx.get(doc(db,'prnPrescriptions',p.id))).data();if(!current||(current.revisions?.length||0)!==(p.revisions?.length||0))throw Error('Prescription changed. Review it again.');const count=old.exists()?old.data().count+1:1;if(old.exists()&&Date.now()<old.data().lastAt.toMillis()+p.intervalMinutes*60000)throw Error('Minimum interval not reached');if(count>p.maxDoses){const oldest=await tx.get(doc(db,'prnPrescriptions',p.id,'history',String(count-p.maxDoses)));if(!oldest.exists())throw Error('Historical guard requires migration');if(Date.now()<oldest.data().createdAt.toMillis()+p.periodMinutes*60000)throw Error('Rolling allowance reached');}tx.set(doc(db,'prnPrescriptions',p.id,'history',String(count)),{event:event.id,createdAt:serverTimestamp()});tx.set(event,{prescription:p.id,actor:user.uid,createdAt:serverTimestamp(),reason});tx.set(guard,{lastAt:serverTimestamp(),event:event.id,count:old.exists()?old.data().count+1:1});});});};
    }
    if(p.revisions?.length){
@@ -548,7 +556,7 @@ function openPrn(panel,user,role,live,report=()=>{}){
     };
     article.append(edit);
    }
-   if(owner&&!stop){const b=document.createElement('button');b.textContent='Discontinue PRN';b.disabled=!active();article.append(b);b.onclick=()=>{const reason=prompt('Reason for discontinuation:')?.trim();if(!reason||!confirm('Discontinue this PRN prescription?'))return;save(()=>runTransaction(db,async tx=>{const s=doc(db,'prnStops',p.id);if((await tx.get(s)).exists())throw Error('Already discontinued');tx.set(s,{actor:user.uid,createdAt:serverTimestamp(),reason});}));};}
+   if(owner&&!stop){const b=document.createElement('button');b.textContent='Discontinue prescription';b.disabled=!active();article.append(b);b.onclick=()=>{const reason=prompt('Reason for discontinuation:')?.trim();if(!reason||!confirm('Discontinue this prescription?'))return;save(()=>runTransaction(db,async tx=>{const s=doc(db,'prnStops',p.id);if((await tx.get(s)).exists())throw Error('Already discontinued');tx.set(s,{actor:user.uid,createdAt:serverTimestamp(),reason});}));};}
    if(recent.length&&consistent&&!stop&&role!=='Family'){
     const prompt=document.createElement('p');
     prompt.textContent='Follow up the last dose. Did it help? Record the effect and any concerns in a care note.';
@@ -556,10 +564,10 @@ function openPrn(panel,user,role,live,report=()=>{}){
    }
    const history=document.createElement('details');history.innerHTML='<summary>Administration history</summary>'+recent.map(e=>'<p>'+E(london(e.createdAt))+' · '+E(authorName(e.actor))+' · '+E(e.reason)+'</p>').join('');article.append(history);panel.append(article);
   }
-  report('· '+activeCount+' active',issues?issues+' PRN prescriptions need review.':'');
+  report('· '+activeCount+' active',issues?issues+(issues===1?' prescription needs review.':' prescriptions need review.')+' Check medication when required.':'');
   if(owner){
    const b=document.createElement('button');
-   b.textContent='Add fictional PRN prescription';
+   b.textContent='Add fictional prescription';
    b.disabled=!active();
    panel.append(b,form);
    b.onclick=()=>{if(active()){if(editing&&!confirm('Discard this correction?'))return;if(editing)form.reset();form.hidden=false;form.elements.medicine.focus();}};
@@ -609,7 +617,7 @@ function openMar(user,role,live,homeDate,register){
   const earlier=active.filter(x=>x.date<current&&!shownDates.has(x.date)&&(!status(x)||status(x)==='Delayed'));
   if(earlier.length){
    const latest=earlier.map(x=>x.date).sort().at(-1);
-   warnings.push(earlier.length+' earlier doses need review · latest '+uk(latest));
+   warnings.push(earlier.length+(earlier.length===1?' earlier dose needs review · latest ':' earlier doses need review · latest ')+uk(latest));
   }
   put('dashAlerts',warnings.join(' / '));
  }
@@ -623,9 +631,9 @@ function openMar(user,role,live,homeDate,register){
   dashboard();
   const jump=$('jumpMar');
   if(jump)jump.disabled=!ready.every(Boolean);
-  if(errors.length){panel.replaceChildren();medicationUnavailable(panel,'Shared MAR',errors);return;}
-  if(!ready.every(Boolean)){panel.textContent='Shared MAR — awaiting server confirmation';return;}
-  panel.innerHTML='<h3>Shared MAR — fictional pilot</h3><p>Separate from legacy medication records. Corrections retain the original outcome. Delayed doses require supervisor follow-up.</p><label>Date<input id=marDate type=date></label><div id=marRows></div><div id=marInput></div>';
+  if(errors.length){panel.replaceChildren();medicationUnavailable(panel,'Scheduled medication',errors);return;}
+  if(!ready.every(Boolean)){panel.textContent='Scheduled medication — awaiting server confirmation';return;}
+  panel.innerHTML='<h3>Scheduled medication — fictional pilot</h3><p>Separate from legacy medication records. Corrections retain the original outcome. Delayed doses require supervisor follow-up.</p><label>Date<input id=marDate type=date></label><div id=marRows></div><div id=marInput></div>';
   $('marDate').value=selected;
   $('marDate').onchange=e=>{
    const date=e.target.value;

@@ -21,8 +21,8 @@ test('phone PRN review uses hours, catches mixed units and blocks inconsistent o
  openPrn(document.querySelector('section'),{uid:ownerUid},'Administrator',()=>true);
  `});
  await page.getByText(/counting period is shorter/).waitFor();
- assert.equal(await page.getByText('Record PRN administration').count(),0);
- await page.getByText('Add fictional PRN prescription').click();
+ assert.equal(await page.getByText('Record dose given').count(),0);
+ await page.getByText('Add fictional prescription').click();
  for(const [name,value] of Object.entries({medicine:'Test',strength:'Test',amount:'Test',when:'Test',how:'Test',gap:'4',maximum:'4',window:'15'})){
   await page.locator('[name="'+name+'"]').fill(value);
  }
