@@ -2,6 +2,14 @@
 #shiftNotes summary{font-weight:700;cursor:pointer;padding:6px}
 #shiftNotes p{white-space:pre-wrap}
 #shiftNotes h4{margin-bottom:4px;color:#235962}
+.medicineGroup{margin:12px 0;border:1px solid #b9d0d5;border-radius:10px;padding:10px;overflow-wrap:anywhere}
+.medicineGroup h4{margin:0 0 6px}
+.medicineGroup article{padding:8px 0}
+.doseLine{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.doseLine .outcome{flex:1 1 80px;min-width:0;margin:0}
+.doseLine button{padding:8px;min-height:44px;font-size:14px}
+.medicineGroup .doseLine time{font-weight:700}
+.medicineGroup article:focus::before{content:attr(aria-label);display:block;font-weight:600;margin-bottom:6px}
 #marRows article,#sharedList article,#sharedPrn article{overflow-wrap:anywhere}
 #sharedSummary button,#sharedMar button{min-height:44px;max-width:100%;margin:4px 0}
 #sharedSummary .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -96,7 +104,7 @@ article[data-record]:focus{outline:3px solid #22756d;outline-offset:2px}
  #gp,#gpOutput,#shared,#shared>section{padding:0;border:none;background:white;color:black;max-width:none}
  #gpOutput h3{break-after:avoid}
 }
-</style><header><h2>Val's Care Record</h2>Beta 0.18 · Development candidate</header><aside>Fictional data only. Shared care pilot; not approved for actual care.</aside><main><section id="login"><form id="loginform"><h2>Account sign-in</h2><input name="email" type="email" autocomplete="username" autocapitalize="none" placeholder="Email" required><input name="password" type="password" autocomplete="current-password" placeholder="Password" required><button>Sign in</button></form>
+</style><header><h2>Val's Care Record</h2>Beta 0.19 · Development candidate</header><aside>Fictional data only. Shared care pilot; not approved for actual care.</aside><main><section id="login"><form id="loginform"><h2>Account sign-in</h2><input name="email" type="email" autocomplete="username" autocapitalize="none" placeholder="Email" required><input name="password" type="password" autocomplete="current-password" placeholder="Password" required><button>Sign in</button></form>
 <button type="button" id="forgot" style="margin-top:10px;background:white;color:#234653">Forgot password?</button>
 <p id="resetMessage" role="status"></p>
 <small>Keep this tab open. If you switch apps, return to this tab to continue.</small></section><aside id="connectionWarning" role="alert" hidden>Offline — connection lost. Saving is unavailable until the connection returns.</aside><p id="status" role="status"></p><button id="logout" hidden>Sign out</button></main><main id="shared" hidden></main><div id="app" hidden><details id="adminFold"><summary>Administration</summary><nav id="nav"></nav><main id="view"></main></details></div><script type="module">
@@ -858,7 +866,7 @@ function openMar(user,role,live,homeDate,register,careReady,useDay){
     const row=Array.from(section.querySelectorAll('article[data-record]')).find(el=>el.dataset.record===id);
     if(!row)return;
     section.closest('details').open=true;
-    const notes=row.querySelector('.delayNote');
+    const notes=row.querySelector('.delayNote:not(.doseManagement)');
     if(notes)notes.open=true;
     row.tabIndex=-1;
     row.focus({preventScroll:true});
@@ -954,11 +962,58 @@ function openMar(user,role,live,homeDate,register,careReady,useDay){
   $('marRows').innerHTML=schedules.filter(x=>x.date===selected).sort((a,b)=>a.due.localeCompare(b.due)).map(x=>{const change=changes.get(x.id);x=currentDose(x);const cancellation=discontinued.get(x.id),original=outcomes.get(x.id),history=corrections.filter(c=>c.target===x.id),o=history[0]||original;return '<article data-record="'+E(x.id)+'"><b>'+E(x.name)+' · '+E(x.dose)+' · '+E(x.due)+'</b>'+(x.instructions?'<aside>Instructions: '+E(x.instructions)+'</aside>':'')+'<p '+(!o&&!cancellation?'data-due="'+E(x.due)+'" ':'')+'class="outcome '+(cancellation?'':o?.status==='Given'?'given':o?.status==='Delayed'?'delayed':overdue(x)||['Refused','Omitted'].includes(o?.status)?'attention':'')+'">'+E(cancellation?'Discontinued':o?.status||(overdue(x)?'OVERDUE — review required':'Pending'))+(o?' · '+E(o.actual)+' · '+E(authorName(o.actor))+(o.status==='Delayed'?' · Follow-up needed':' · '+E(o.notes)):'')+'</p>'+(o?.status==='Delayed'?'<details class="delayNote"><summary>Delay notes</summary><p>'+E(o.notes)+'</p></details>':'')+(!o&&!cancellation&&writable?'<button data-dose="'+E(x.id)+'">Record outcome</button>':'')+(o&&['Administrator','Care Manager'].includes(role)?'<button data-correct="'+E(x.id)+'">'+(o.status==='Delayed'?'Follow up delayed dose':'Correct outcome')+'</button>':'')+(cancellation?'<p>Discontinued: '+E(cancellation.reason)+' · '+E(authorName(cancellation.actor))+'</p>':(!o&&user.uid===ownerUid?'<button data-stop="'+E(x.id)+'">Discontinue dose</button> <button data-group="'+E(x.id)+'">Discontinue matching future doses</button>'+(' <button data-change="'+E(x.id)+'">Change dose / instructions</button> <button data-bulk-change="'+E(x.id)+'">Amend matching future doses</button>'):''))+(change?'<p>Changed from '+E(schedules.find(s=>s.id===x.id).dose)+' · '+E(change.reason)+' · '+E(authorName(change.actor))+'</p><button data-amend-history="'+E(x.id)+'">View amendment history</button>':'')+(original?'<details><summary>Outcome history</summary>'+[original,...history.slice().reverse()].map(c=>'<p>'+E(c.status)+' · '+E(c.actual)+' · '+E(authorName(c.actor))+' · '+E(c.createdAt?.toDate().toLocaleString('en-GB')||'')+' · '+'<br><b>Notes</b> '+E(c.notes)+(c.reason?'<br><b>Review reason</b> '+E(c.reason):'')+'</p>').join('')+'</details>':'')+'</article>';}).join('')||'<p>No shared doses scheduled.</p>';
   for(const stop of panel.querySelectorAll('[data-stop]')){
    const section=document.createElement('details');
-   section.className='delayNote';
+   section.className='delayNote doseManagement';
    section.innerHTML='<summary>Manage medication</summary>';
    const row=stop.closest('article');
    stop.before(section);
    section.append(...row.querySelectorAll('[data-stop],[data-group],[data-change],[data-bulk-change]'));
+  }
+  // Keep one record per time. Group only identical effective prescriptions on this date.
+  const groups=new Map();
+  const byId=new Map(daily.map(x=>[x.id,currentDose(x)]));
+  for(const row of $('marRows').querySelectorAll('article[data-record]')){
+   const dose=byId.get(row.dataset.record);
+   const key=JSON.stringify([dose.name,dose.dose,dose.instructions||'']);
+   if(!groups.has(key))groups.set(key,[]);
+   groups.get(key).push({row,dose});
+  }
+  for(const items of groups.values()){
+   if(items.length<2)continue;
+   const {row:first,dose}=items[0];
+   const group=document.createElement('div');
+   group.className='medicineGroup';
+   const heading=document.createElement('h4');
+   heading.textContent=dose.name+' · '+dose.dose;
+   first.before(group);
+   group.append(heading);
+   const instructions=first.querySelector('aside');
+   if(instructions)group.append(instructions);
+   const manage=document.createElement('details');
+   manage.className='delayNote';
+   manage.innerHTML='<summary>Manage medication</summary>';
+   for(const {row,dose:x} of items){
+    row.setAttribute('aria-label',heading.textContent+' · '+x.due);
+    row.querySelector('b').remove();
+    row.querySelector('aside')?.remove();
+    const line=document.createElement('div');
+    line.className='doseLine';
+    const time=document.createElement('time');
+    time.textContent=x.due;
+    line.append(time,row.querySelector('.outcome'));
+    const action=row.querySelector('[data-dose]');
+    if(action){
+     action.setAttribute('aria-label','Record outcome for '+x.name+' at '+x.due);
+     line.append(action);
+    }
+    row.prepend(line);
+    const controls=row.querySelector('.doseManagement');
+    if(controls){
+     controls.querySelector('summary').textContent='Manage '+x.due+' dose';
+     manage.append(controls);
+    }
+    group.append(row);
+   }
+   if(manage.childElementCount>1)group.append(manage);
   }
   const pendingRows=[...$('marRows').querySelectorAll('.outcome[data-due]')];
   updateDue=()=>{

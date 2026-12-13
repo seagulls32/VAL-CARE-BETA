@@ -1012,13 +1012,20 @@ test('owner schedules two daily times for exactly seven shared dates',async()=>{
   assert.match(messages.at(-1),/different/);
   await second.fill('18:43');
   await form.getByText('Add scheduled doses').click();
-  const rows=page.locator('#marRows article').filter({hasText:'Fictional double'});
+  const group=page.locator('#marRows .medicineGroup').filter({hasText:'Fictional double'});
+  const rows=group.locator('article');
   await rows.nth(1).waitFor();
   assert.match(messages.at(-1),/14 fictional doses/);
-  assert.ok(await rows.first().locator('[data-dose]').isVisible());
-  assert.ok(await rows.first().locator('[data-stop]').isHidden());
-  await rows.first().getByText('Manage medication').click();
-  assert.ok(await rows.first().locator('[data-stop]').isVisible());
+  assert.equal(await group.locator('h4').count(),1);
+  assert.deepEqual(await rows.locator('time').allTextContents(),['09:00','18:43']);
+  assert.equal(await group.locator('[data-dose]').count(),2);
+  assert.ok(await group.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  await group.getByText('Manage medication').click();
+  await group.getByText('Manage 18:43 dose').click();
+  assert.ok(await group.locator('[data-stop]').first().isHidden());
+  assert.ok(await group.locator('[data-stop]').last().isVisible());
+  await rows.last().locator('[data-dose]').click();
+  assert.match(await page.locator('#marOutcome h3').textContent(),/18:43/);
   for(let day=13;day<=21;day++){
    const date='2035-12-'+day;
    await (day%2?med:home).fill(date);
@@ -1027,6 +1034,16 @@ test('owner schedules two daily times for exactly seven shared dates',async()=>{
    assert.equal(await page.locator('#sharedEdit [name=date]').inputValue(),date);
    assert.equal(await rows.count(),day<=19?2:0);
   }
+  for(const [due,instructions] of [['09:00','Test only'],['12:00','Different'],['18:43','Test only']]){
+   await addDoc(collection(dbFor(owner),'marSchedules'),{name:'Fictional double',date:'2025-04-02',dose:'Test unit',due,instructions});
+  }
+  await page.locator('#dashAlerts button').filter({hasText:/Fictional double.*18:43/}).click();
+  await rows.nth(1).waitFor();
+  assert.equal(await rows.count(),2);
+  assert.equal(await group.locator('aside').count(),1);
+  assert.equal(await group.locator('article:focus time').textContent(),'18:43');
+  assert.ok(await group.locator('[data-stop]').last().isHidden());
+  await home.fill('2035-12-21');
   await page.locator('#quick').getByText('Write').click();
   await page.locator('#sharedEdit [name=notes]').fill('Keep my draft');
   await page.locator('#marToday').click();
