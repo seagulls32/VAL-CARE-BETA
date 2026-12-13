@@ -58,15 +58,18 @@ html{scroll-padding-top:64px}
 #sharedSummary #jumpMar{background:#d9f3e9;color:#095042}
 #sharedSummary .metric{font-size:clamp(18px,5.8vw,25px);margin-top:4px}
 #sharedSummary small{display:block;margin-top:4px}
-#dashAlerts:not(:empty),#prnAlert:not(:empty),#flagAlert:not(:empty){background:#fff0d5;border-left:4px solid #9a5100;color:#6b3800;padding:10px;margin:8px 0;font-weight:650}
+#dashAlerts:not(:empty),#prnAlert:not(:empty){background:#fff0d5;border-left:4px solid #9a5100;color:#6b3800;padding:10px;margin:8px 0;font-weight:650}
 #dashAlerts:not(:empty){background:#fff0ee;color:#8c2631;border-color:#ae3949}
 #sharedSummary #jumpList,#sharedSummary #addShift{flex:1;background:white;color:#234653;padding:8px;min-height:44px}
 #shiftNotes{padding:0 8px}
 #adminFold{max-width:850px;margin:auto;background:white}
 #shared .fold .metric{font-size:16px}
-#sharedSummary label{display:flex;align-items:center;gap:10px}
+#sharedSummary{overflow-wrap:anywhere}
+#sharedSummary #management label{display:block}
+#sharedSummary #management textarea{width:100%;min-width:0}
+#sharedSummary label{flex-wrap:wrap;display:flex;align-items:center;gap:10px}
 .dateNotice:not(:empty){padding:10px;background:#fff0d5;color:#703300;font-weight:bold;border-left:4px solid currentColor;margin:6px 0}
-#sharedDate{flex:1;width:auto;margin:0}
+#sharedDate{flex:1 1 150px;min-width:0;width:auto;margin:0}
 #quick button{flex:1 1 auto;padding:4px 2px;line-height:1.2}
 #quick{flex-wrap:nowrap}
 @media(max-width:380px){#quick button{font-size:13px}#quick{padding:4px 2px;gap:2px}}
@@ -127,7 +130,12 @@ article[data-record]:focus{outline:3px solid #22756d;outline-offset:2px}
  #gpOutput :is(p,dl){break-inside:avoid;margin:5pt 0}
  #gpOutput :is(dt,dd){padding:2pt 4pt;border-bottom:1px solid #ccc}
 }
-</style><header><h2>Val's Care Record</h2>Beta 0.21 · Development candidate</header><aside>Fictional data only. Shared care pilot; not approved for actual care.</aside><main><section id="login"><form id="loginform"><h2>Account sign-in</h2><input name="email" type="email" autocomplete="username" autocapitalize="none" placeholder="Email" required><input name="password" type="password" autocomplete="current-password" placeholder="Password" required><button>Sign in</button></form>
+#shared #handoverCheck{width:22px;height:22px;vertical-align:middle}
+#flagAlert>*{box-sizing:border-box;overflow-wrap:anywhere;display:block;width:100%;text-align:left;margin:6px 0;padding:10px;background:#eef4f6;color:#234550}
+#flagAlert .unread{background:#ffebee;color:#802334}
+#flagAlert .waiting{background:#fff0d5;color:#6b3800}
+#managerResolved article{border-left:4px solid #237257;padding-left:10px}
+</style><header><h2>Val's Care Record</h2>Beta 0.22 · Development candidate</header><aside>Fictional data only. Shared care pilot; not approved for actual care.</aside><main><section id="login"><form id="loginform"><h2>Account sign-in</h2><input name="email" type="email" autocomplete="username" autocapitalize="none" placeholder="Email" required><input name="password" type="password" autocomplete="current-password" placeholder="Password" required><button>Sign in</button></form>
 <button type="button" id="forgot" style="margin-top:10px;background:white;color:#234653">Forgot password?</button>
 <p id="resetMessage" role="status"></p>
 <small>Keep this tab open. If you switch apps, return to this tab to continue.</small></section><aside id="connectionWarning" role="alert" hidden>Offline — connection lost. Saving is unavailable until the connection returns.</aside><p id="status" role="status"></p><button id="logout" hidden>Sign out</button></main><main id="shared" hidden></main><div id="app" hidden><details id="adminFold"><summary>Administration</summary><nav id="nav"></nav><main id="view"></main></details></div><script type="module">
@@ -287,14 +295,15 @@ async function createAccount(e){e.preventDefault();if(!navigator.onLine||idleExp
 
 
 const categories=['Personal care','Food & drink','Toileting','Health & wellbeing','Mobility','Sleep','Activities & visits','Concerns & handover'];
-let stopAcknowledgements=()=>{},stopShared=()=>{}, stopNames=()=>{}, stopMar=()=>{}, sharedEpoch=0;
+const handoverFlag=x=>x.category==='Concerns & handover'||x.flagged===true;
+let stopResolutions=()=>{},stopAcknowledgements=()=>{},stopShared=()=>{}, stopNames=()=>{}, stopMar=()=>{}, sharedEpoch=0;
 let openFolds=new Set();
 function closeShared(){
  if(!$('shared').hidden){
   openFolds=new Set([...$('shared').querySelectorAll('.fold[open],#shiftNotes[open]')].map(el=>el.id));
   if($('adminFold').open)openFolds.add('adminFold');
  }
-stopAcknowledgements();stopAcknowledgements=()=>{};$("quick")?.remove();stopMar();stopMar=()=>{};stopCount();stopCount=()=>{};activeCount=null;stopNames();stopNames=()=>{};names.clear();sharedAudit=[];sharedRecords=[];if(data&&['Audit','Overview','Care records'].includes(tab))render();sharedEpoch++;stopShared();stopShared=()=>{};$('shared').hidden=true;$('shared').replaceChildren();}
+stopResolutions();stopAcknowledgements();stopAcknowledgements=()=>{};$("quick")?.remove();stopMar();stopMar=()=>{};stopCount();stopCount=()=>{};activeCount=null;stopNames();stopNames=()=>{};names.clear();sharedAudit=[];sharedRecords=[];if(data&&['Audit','Overview','Care records'].includes(tab))render();sharedEpoch++;stopShared();stopShared=()=>{};$('shared').hidden=true;$('shared').replaceChildren();}
 function openShared(user,role){closeShared();const epoch=sharedEpoch, panel=$('shared'), writable=role!=='Family', supervisor=['Administrator','Care Manager'].includes(role);panel.hidden=false;panel.innerHTML=`<section><h2>Care dashboard</h2><p>Signed in as ${E(role)}. Earlier records are separate.</p><p id=sharedStatus>Waiting for server…</p><div id=sharedSummary></div>
 <div id=prnAlert role=status></div>
 ${supervisor?'<details class=fold id=gp><summary>GP summary</summary><label>Period<select id=gpPeriod><option value=week>7 days ending on the record date</option><option value=month>Calendar month of the record date</option></select></label><button id=gpShow>View summary</button><div id=gpOutput></div></details>':''}
@@ -315,7 +324,7 @@ function useDay(date){
  drawEntries();
 }
 
-stopMar=openMar(user,role,live,()=>sharedDay,(fn,select)=>{refreshDashboard=fn;selectDay=select;},()=>serverReady,useDay);
+stopMar=openMar(user,role,live,()=>sharedDay,(fn,select)=>{refreshDashboard=fn;selectDay=select;},()=>serverReady,useDay,()=>resolutions);
 const quick=document.createElement('nav');
 quick.id='quick';
 quick.setAttribute('aria-label','Jump to section');
@@ -367,7 +376,7 @@ function filterNotes(category){
 }
 stopNames=onSnapshot(collection(db,'displayNames'),{includeMetadataChanges:true},snap=>{if(!live())return;names=new Map(snap.metadata.fromCache?[]:snap.docs.map(d=>[d.id,d.data().name]));panel.querySelectorAll('[data-recorder]').forEach(el=>el.textContent=authorName(el.dataset.recorder));if(serverReady)drawEntries();},()=>{});
 if(user.uid===ownerUid)getDocs(collection(db,'users')).then(async snap=>{for(const d of snap.docs){if(!live())return;const name=d.data().name;if(typeof name==='string'&&name.trim())await runTransaction(db,async tx=>{const p=doc(db,'displayNames',d.id),old=await tx.get(p);if(old.data()?.name!==name.trim())tx.set(p,{name:name.trim()});});}}).catch(()=>{});
-function form(kind='entry',target=null){if(!writable||!live()||!serverReady||!navigator.onLine)return;const x=target||{};$('sharedForm').innerHTML=`<button id=newNote hidden>Add a care note</button><form id=sharedEdit><div id=noteDayNotice class=dateNotice role=status></div><h3>${({entry:"Add a care note",correction:"Correct a care note",void:"Mark a note as entered in error"})[kind]}</h3><label>Date<input name=date type=date required value="${E(x.date||sharedDay)}"></label><label>Time<input name=time type=time required value="${E(x.time||now())}"></label><label>Category<select name=category>${opt(categories,x.category||categories[0])}</select></label><label>Notes<textarea name=notes placeholder="What happened? What did you do?" maxlength=4000 required>${E(x.notes||'')}</textarea></label><label>Drink amount in ml (food and drink only)<input name=fluid type=number min=0 max=5000 step=1 value="${E(x.fluid||0)}"></label>${kind==='entry'?'':'<label>Reason<textarea name=reason required maxlength=1000></textarea></label>'}<button type=submit>Save ${E(kind)}</button> <button type=button id=sharedCancel>Cancel</button></form>`;
+function form(kind='entry',target=null){if(!writable||!live()||!serverReady||!navigator.onLine)return;const x=target||{};$('sharedForm').innerHTML=`<button id=newNote hidden>Add a care note</button><form id=sharedEdit><div id=noteDayNotice class=dateNotice role=status></div><h3>${({entry:"Add a care note",correction:"Correct a care note",void:"Mark a note as entered in error"})[kind]}</h3><label>Date<input name=date type=date required value="${E(x.date||sharedDay)}"></label><label>Time<input name=time type=time required value="${E(x.time||now())}"></label><label>Category<select name=category>${opt(categories,x.category||categories[0])}</select></label><label>Notes<textarea name=notes placeholder="What happened? What did you do?" maxlength=4000 required>${E(x.notes||'')}</textarea></label><label ${kind==='void'?'hidden':''}><input type=checkbox id=handoverCheck name=flagged> Flag for handover</label><label>Drink amount in ml (food and drink only)<input name=fluid type=number min=0 max=5000 step=1 value="${E(x.fluid||0)}"></label>${kind==='entry'?'':'<label>Reason<textarea name=reason required maxlength=1000></textarea></label>'}<button type=submit>Save ${E(kind)}</button> <button type=button id=sharedCancel>Cancel</button></form>`;
  const editor=$('sharedEdit');
  if(kind!=='void')editor.elements.date.max=today();
  noteDayNotice();
@@ -415,9 +424,14 @@ function form(kind='entry',target=null){if(!writable||!live()||!serverReady||!na
   observation.append(button);
  }
  editor.elements.notes.closest('label').before(choices,observation);
+ const check=editor.elements.flagged;
+ let manualFlag=!!x.flagged;
+ check.onchange=()=>{manualFlag=check.checked;};
  const syncCategory=()=>{
   syncFluid();
   const category=editor.elements.category.value;
+  check.disabled=category==='Concerns & handover'||(kind==='correction'&&handoverFlag(x));
+  check.checked=check.disabled||manualFlag;
   observation.hidden=kind==='void'||!['Health & wellbeing','Sleep'].includes(category);
   guide.textContent=category==='Sleep'?'When did she sleep or wake? How long was she awake? What changed from usual?':'Use her own words if possible. What changed, when did it start and how long did it last?';
   editor.elements.notes.placeholder=observation.hidden?'What happened? What did you do?':'Write a note or tap a prompt above.';
@@ -429,7 +443,7 @@ function form(kind='entry',target=null){if(!writable||!live()||!serverReady||!na
 if(kind!=='void'&&v.notes.split('\n').some(line=>/^(Mum said|I noticed|What I did) —$/.test(line.trim()))){alert('Complete or remove the empty prompt.');return;}
 if(kind!=='entry'&&!v.reason.trim()){alert('Enter a reason for this change.');return;}
 if(v.category!=='Food & drink'&&Number(v.fluid)>0){alert('Choose Food & drink to record fluids, or clear the fluid amount.');return;}
-if(f.querySelector('[type=submit]').disabled)return;const b=f.querySelector('[type=submit]');b.disabled=true;try{await addDoc(collection(db,'sharedCare'),{kind,target:target?.id||'',actor:user.uid,createdAt:serverTimestamp(),date:v.date,time:v.time,category:v.category,notes:v.notes.trim(),reason:v.reason?.trim()||'',fluid:v.category==='Food & drink'?Number(v.fluid):0});if(live()){ if(f.isConnected){selectDay(v.date);form();drawEntries();showEditor(false);$('sharedFormFold').open=false;$('sharedListFold').open=true;$('savedNote').textContent='Saved · '+uk(v.date)+' at '+v.time;jump('savedNote');}$('sharedStatus').textContent='Saved to server';}}catch(err){if(live())$('sharedStatus').textContent='Save failed: '+err.code;}finally{b.disabled=false;}};}
+if(f.querySelector('[type=submit]').disabled)return;const b=f.querySelector('[type=submit]');b.disabled=true;try{await addDoc(collection(db,'sharedCare'),{kind,...(kind!=='void'&&check.checked?{flagged:true}:{}),target:target?.id||'',actor:user.uid,createdAt:serverTimestamp(),date:v.date,time:v.time,category:v.category,notes:v.notes.trim(),reason:v.reason?.trim()||'',fluid:v.category==='Food & drink'?Number(v.fluid):0});if(live()){ if(f.isConnected){selectDay(v.date);form();drawEntries();showEditor(false);$('sharedFormFold').open=false;$('sharedListFold').open=true;$('savedNote').textContent='Saved · '+uk(v.date)+' at '+v.time;jump('savedNote');}$('sharedStatus').textContent='Saved to server';}}catch(err){if(live())$('sharedStatus').textContent='Save failed: '+err.code;}finally{b.disabled=false;}};}
 stopShared=onSnapshot(collection(db,'sharedCare'),{includeMetadataChanges:true},snap=>{if(!live())return;serverReady=!snap.metadata.fromCache;if(!serverReady){$('gpOutput')?.replaceChildren();sharedAudit=[];sharedRecords=[];if(data&&['Audit','Overview','Care records'].includes(tab))render();$('sharedSummary').replaceChildren();$('listCount').textContent='';$('sharedList').replaceChildren();$('savedNote').textContent='';$('sharedForm').replaceChildren();$('sharedStatus').textContent='Waiting for server confirmation';return;}entries=snap.docs.filter(d=>!d.metadata.hasPendingWrites).map(d=>({...d.data(),id:d.id})).sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0)||(b.createdAt?.nanoseconds||0)-(a.createdAt?.nanoseconds||0)||b.id.localeCompare(a.id));drawEntries();},err=>{if(live()){serverReady=false;$('gpOutput')?.replaceChildren();sharedAudit=[];sharedRecords=[];if(data&&['Audit','Overview','Care records'].includes(tab))render();$('savedNote').textContent='';$('sharedForm').replaceChildren();$('sharedSummary').replaceChildren();$('listCount').textContent='';$('sharedList').replaceChildren();$('sharedStatus').textContent='Access unavailable: '+err.code;}});
 function shiftNotes(daily){
  const recent=[...daily].sort((a,b)=>b.time.localeCompare(a.time));
@@ -437,51 +451,98 @@ function shiftNotes(daily){
   '<p><b>'+E(x.time)+' · '+E(authorName(x.actor))+'</b>'+(x.kind==='correction'?' (corrected)':'')+
   '<br>'+E(x.notes)+(x.fluid?' · '+E(x.fluid)+' ml':'')+'</p>').join('');
  const group=(id,label,items)=>items.length?'<details class="delayNote" id="'+id+'"'+($(id)?.open?' open':'')+'><summary>'+label+' · '+items.length+'</summary>'+notes(items)+'</details>':'';
- const flagged=recent.filter(x=>x.category==='Concerns & handover');
- const health=recent.filter(x=>x.category==='Health & wellbeing');
- const sleep=recent.filter(x=>x.category==='Sleep');
+ const flagged=recent.filter(x=>handoverFlag(x)&&!resolutions?.has(x.id));
+ const resolved=recent.filter(x=>resolutions?.has(x.id));
+ const reviews=items=>items.map(x=>notes([x])+historyText(x)).join('');
+ const health=recent.filter(x=>!handoverFlag(x)&&x.category==='Health & wellbeing');
+ const sleep=recent.filter(x=>!handoverFlag(x)&&x.category==='Sleep');
  const drinks=recent.filter(x=>x.category==='Food & drink'&&Number(x.fluid)>0);
- const other=recent.filter(x=>!['Concerns & handover','Health & wellbeing','Sleep'].includes(x.category));
+ const other=recent.filter(x=>!handoverFlag(x)&&!['Concerns & handover','Health & wellbeing','Sleep'].includes(x.category));
  const warning=recent.some(x=>x.multiple)?'<p role="status">Multiple revisions. Check the audit history before relying on this summary.</p>':'';
  return '<details id="shiftNotes"'+(($('shiftNotes')?.open??openFolds.has('shiftNotes'))?' open':'')+'><summary>Shift handover · '+E(uk(sharedDay))+' · '+flagged.length+' flagged</summary>'+
-  warning+notes(flagged)+
+  warning+reviews(flagged)+
+  (resolved.length?'<details id="shiftResolved"'+($('shiftResolved')?.open?' open':'')+'><summary>Resolved handovers · '+resolved.length+'</summary>'+reviews(resolved)+'</details>':'')+
   '<p>Fluids · '+(drinks.length?drinks.reduce((n,x)=>n+Number(x.fluid),0)+' ml · Last drink <span>'+E(drinks[0].fluid)+' ml at '+E(drinks[0].time)+'</span>':'<span>No volume recorded.</span>')+'</p>'+
   '<small>Check medication separately.</small>'+
   group('shiftHealth','Health &amp; wellbeing',health)+group('shiftSleep','Sleep',sleep)+
   group('shiftOther','Routine care',other.map(x=>({...x,notes:x.category+' — '+x.notes})))+'</details>';
 }
-let acknowledged=null,auditLimit=10,auditType='',auditDateFilter='';
-if(supervisor){
- stopAcknowledgements=onSnapshot(collection(db,'handoverReads'),{includeMetadataChanges:true},snap=>{
+const drafts=new Map();
+let resolutions=null,acknowledged=null,auditLimit=10,auditType='',auditDateFilter='';
+function listenHistory(name,update){
+ const apply=records=>{
   if(!live())return;
-  acknowledged=snap.metadata.fromCache?null:new Map(snap.docs.filter(d=>!d.metadata.hasPendingWrites).map(d=>[d.id,d.data()]));
-  if(serverReady)showManagement();
- },()=>{if(live()){acknowledged=null;if(serverReady)showManagement();}});
+  update(records);
+  if(serverReady){
+   $('gpOutput')?.replaceChildren();
+   refreshFlags();
+   if($('shiftNotes'))$('shiftNotes').outerHTML=shiftNotes(sharedRecords.filter(x=>x.date===sharedDay&&!x.voided));
+   showManagement();
+  }
+ };
+ return onSnapshot(collection(db,name),{includeMetadataChanges:true},snap=>{
+  apply(snap.metadata.fromCache?null:new Map(snap.docs.filter(d=>!d.metadata.hasPendingWrites).map(d=>[d.id,d.data()])));
+ },()=>apply(null));
+}
+stopResolutions=listenHistory('handoverResolutions',records=>resolutions=records);
+if(supervisor)stopAcknowledgements=listenHistory('handoverReads',records=>acknowledged=records);
+const stamp=x=>E(authorName(x.actor))+' · '+E(x.createdAt?.toDate().toLocaleString('en-GB',{timeZone:'Europe/London'}))+' UK';
+function historyText(x){
+ const read=acknowledged?.get(x.id),done=resolutions?.get(x.id);
+ return (read?'<p>Read by '+stamp(read)+'</p>':'')+
+  (done?'<p><b>Resolved</b> by '+stamp(done)+'<br>'+E(done.reason)+'</p>':'');
+}
+function refreshFlags(){
+ const box=$('flagAlert');
+ if(!box)return;
+ box.replaceChildren();
+ for(const x of sharedRecords.filter(x=>!x.voided&&handoverFlag(x)&&!resolutions?.has(x.id))){
+  const known=acknowledged&&resolutions,read=acknowledged?.has(x.id);
+  const row=document.createElement(supervisor?'button':'div');
+  row.className=known?(read?'waiting':'unread'):'';
+  const label=known?(read?'Acknowledged · awaiting action':'Unread handover'):resolutions?'Open handover':'Handover status unavailable';
+  row.textContent=label+' · '+uk(x.date)+' '+x.time+' · '+x.category;
+  if(supervisor)row.onclick=()=>{
+   const item=$('review-'+x.id);
+   if(!item)return;
+   $('management').open=$('managerFlags').open=true;
+   if(read)$('managerRead').open=true;
+   item.scrollIntoView({block:'center'});
+  };
+  else row.append(document.createElement('br'),x.notes);
+  box.append(row);
+ }
 }
 function showManagement(){
  const box=$('management');
  if(!box||!supervisor||!serverReady||!live())return;
  const active=sharedRecords.filter(x=>!x.voided);
- const handovers=active.filter(x=>x.category==='Concerns & handover').sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time));
- const unread=handovers.filter(x=>!acknowledged?.has(x.id));
+ const handovers=active.filter(handoverFlag).sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time));
+ const pending=handovers.filter(x=>!resolutions?.has(x.id));
+ const unread=pending.filter(x=>!acknowledged?.has(x.id));
+ const waiting=pending.filter(x=>acknowledged?.has(x.id));
  const dates=Array.from({length:7},(_,i)=>{
   const d=new Date(sharedDay+'T12:00:00Z');d.setUTCDate(d.getUTCDate()-i);return d.toISOString().slice(0,10);
  });
  const health=active.filter(x=>x.category==='Health & wellbeing'&&dates.includes(x.date)).sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time));
  const saved=x=>x.createdAt?.toDate().toLocaleString('en-GB',{timeZone:'Europe/London'})||'Pending';
  const description=x=>'<b>'+E(uk(x.date))+' '+E(x.time)+' · '+E(authorName(x.actor))+'</b><br>'+E(x.notes);
- const auditItem=x=>'<article><b>'+E(sharedAction(x.kind))+'</b> · Saved '+E(saved(x))+' UK<br>'+description(x)+'<br>'+E(x.category)+(x.fluid?' · '+E(x.fluid)+' ml':'')+(x.reason?'<br>Reason — '+E(x.reason):'')+'</article>';
+ const auditItem=x=>'<article><b>'+E(sharedAction(x.kind))+'</b> · Saved '+E(saved(x))+' UK<br>'+description(x)+'<br>'+E(x.category)+(x.fluid?' · '+E(x.fluid)+' ml':'')+(x.reason?'<br>Reason — '+E(x.reason):'')+historyText(x)+'</article>';
  const changes=entries.filter(x=>x.kind!=='entry');
  const fold=(id,title,content)=>'<details class="delayNote" id="'+id+'"'+($(id)?.open?' open':'')+'><summary>'+E(title)+'</summary>'+content+'</details>';
  const handover=x=>{
   const read=acknowledged?.get(x.id);
-  return '<article>'+description(x)+(read?'<p>Read by '+E(authorName(read.actor))+' · '+E(saved(read))+' UK</p>':acknowledged?'<button data-read="'+E(x.id)+'">Mark as read</button>':'')+'</article>';
+  const id=E(x.id);
+  const action=resolutions?.has(x.id)||!acknowledged?'':!read?'<button data-read="'+id+'">Mark as read</button>':
+   resolutions?'<label>What was done?<textarea required maxlength="1000" data-draft="'+id+'">'+E(drafts.get(x.id)||'')+'</textarea></label><button data-resolve="'+id+'">Mark as resolved</button>':'';
+  return '<article id="review-'+id+'">'+description(x)+historyText(x)+action+'</article>';
  };
- box.innerHTML='<summary>Management overview · '+(acknowledged?unread.length+' unread':'Read status unavailable')+'</summary>'+
+ box.innerHTML='<summary>Management overview · '+(acknowledged?unread.length+' unread · '+(resolutions?waiting.length+' awaiting action':'Resolution status unavailable'):'Read status unavailable')+'</summary>'+
   '<p>Shared records · Week ending '+uk(sharedDay)+'</p>'+
   '<button id=goReviews>Medicine reviews</button> <button id=goReport>GP summary</button>'+
   fold('managerFlags','Handovers · all dates',(!acknowledged?'<p>Read status unavailable.</p>':'<p>Read by any supervisor counts for the team. Acknowledgement does not resolve a concern.</p>')+
-   (unread.map(handover).join('')||'<p>No unread handovers.</p>')+fold('managerRead','Previously read',handovers.filter(x=>acknowledged?.has(x.id)).map(handover).join('')||'<p>No acknowledgements.</p>'))+
+   (unread.map(handover).join('')||'<p>No unread handovers.</p>')+fold('managerRead','Acknowledged · '+waiting.length+' awaiting action',waiting.map(handover).join(''))+
+   fold('managerResolved','Resolved',handovers.filter(x=>resolutions?.has(x.id)).map(handover).join('')||'<p>No confirmed resolutions.</p>'))+
   fold('managerHealth','Wellbeing notes · '+health.length,health.map(x=>'<article>'+description(x)+'</article>').join('')||'<p>No observations recorded this week.</p>')+
   fold('managerFluids','Fluid records · 7 days',dates.map(d=>{
    const ml=active.filter(x=>x.date===d&&x.category==='Food & drink').reduce((sum,x)=>sum+Number(x.fluid||0),0);
@@ -491,6 +552,17 @@ function showManagement(){
   fold('managerAudit','Shared care audit','<label>Care date<input id=mgDate type=date></label><label>Action<select id=mgType><option value="">All actions</option><option value=entry>Entries</option><option value=correction>Corrections</option><option value=void>Voids</option></select></label><button id=mgClear>Clear filters</button><div id=mgRows></div>');
  $('goReviews').onclick=()=>$('reviewTotals').scrollIntoView({block:'start'});
  $('goReport').onclick=()=>{$('gp').open=true;$('gp').scrollIntoView({block:'start'});};
+ box.querySelectorAll('[data-draft]').forEach(t=>t.oninput=()=>drafts.set(t.dataset.draft,t.value));
+ box.querySelectorAll('[data-resolve]').forEach(b=>b.onclick=async()=>{
+  const id=b.dataset.resolve,reason=drafts.get(id)?.trim();
+  if(!live()||!navigator.onLine||idleExpired||!serverReady||!acknowledged?.has(id)||!resolutions||resolutions.has(id))return;
+  if(!reason){alert('Describe what was done before resolving this handover.');return;}
+  b.disabled=true;
+  try{
+   await setDoc(doc(db,'handoverResolutions',id),{actor:user.uid,createdAt:serverTimestamp(),reason});
+   drafts.delete(id);
+  }catch{if(live()){b.disabled=false;alert('Resolution could not be confirmed. Check the latest handover.');}}
+ });
  box.querySelectorAll('[data-read]').forEach(b=>b.onclick=async()=>{
   if(!live()||!navigator.onLine||idleExpired||!serverReady||!acknowledged)return;
   b.disabled=true;
@@ -509,7 +581,7 @@ function showManagement(){
  renderAudit();
 }
 function drawEntries(){if(!live()||!serverReady)return;noteDayNotice();$('gpOutput')?.replaceChildren();sharedRecords=entries.filter(x=>x.kind==='entry').map(x=>{const revisions=entries.filter(y=>y.target===x.id),latest=revisions[0]||x;return {...latest,originalActor:x.actor,voided:latest.kind==='void',multiple:revisions.length>1};});sharedAudit=entries.map(x=>({who:x.actor,actor:x.actor,action:sharedAction(x.kind),timestamp:x.createdAt?.toMillis()||0,when:x.createdAt?.toDate().toLocaleString('en-GB',{timeZone:'Europe/London'})||'',detail:JSON.stringify({after:x})}));if(data&&['Audit','Overview','Care records'].includes(tab))render();$('sharedStatus').textContent='Server connected';if(writable&&!$('sharedEdit'))form();const daily=sharedRecords.filter(x=>x.date===sharedDay&&!x.voided);const drinks=daily.filter(x=>Number(x.fluid)>0).sort((a,b)=>b.time.localeCompare(a.time));
-const flags=daily.filter(x=>x.category==='Concerns & handover').length;
+
 $('listCount').textContent='· '+daily.length+' active';
 $('sharedSummary').innerHTML=`<label>Record date<input id=sharedDate type=date value="${E(sharedDay)}"></label><button id=homeToday>Today</button><div class=dateNotice role=status></div>
 <div class=grid>
@@ -518,13 +590,14 @@ $('sharedSummary').innerHTML=`<label>Record date<input id=sharedDate type=date v
 </div>
 ${supervisor?'<div id=reviewTotals role=status></div>':''}
 <div id=dashAlerts role=status></div>
-<div id=flagAlert>${flags?flags+' flagged for handover':''}</div>
+<div id=flagAlert></div>
 <button id=jumpList>View ${daily.length} active care ${daily.length===1?'entry':'entries'}</button>
 ${supervisor?'<details class=fold id=management'+($('management')?.open?' open':'')+'></details>':''}
 ${user.uid===ownerUid?activityPanel(sharedAudit,sharedDay,activeCount):''}
 ${shiftNotes(daily)}
 ${writable?'<button type=button id=addShift>Add handover note</button>':''}`;
 refreshDashboard();
+refreshFlags();
 showManagement();
 if(user.uid===ownerUid){
  const manage=target=>{
@@ -870,7 +943,7 @@ function openPrn(panel,user,role,live,report=()=>{}){
  return ()=>{clearInterval(timer);stops.forEach(fn=>fn());panel.remove();};
 }
 
-function openMar(user,role,live,homeDate,register,careReady,useDay){
+function openMar(user,role,live,homeDate,register,careReady,useDay,getResolutions){
  let asNeeded,scheduledCount=null,neededCount=null,reviewsReady=false;
  function reviewTotals(){
   const box=$('reviewTotals');
@@ -946,7 +1019,7 @@ function openMar(user,role,live,homeDate,register,careReady,useDay){
     }
     records.push(lines.join('\n'));
    }
-   const flags=notes.filter(n=>n.category==='Concerns & handover');
+   const flags=notes.filter(handoverFlag);
    const health=notes.filter(n=>['Health & wellbeing','Sleep','Mobility','Food & drink','Toileting'].includes(n.category));
    const noteText=n=>uk(n.date)+' '+n.time+' · '+n.category+' · '+n.notes+(n.fluid?' · '+n.fluid+' ml':'');
    output.replaceChildren();
@@ -979,7 +1052,11 @@ function openMar(user,role,live,homeDate,register,careReady,useDay){
    if(!asNeeded.effects)line('Medicine effect records unavailable.');
    if(!alerts.length&&!flags.length)line('No scheduled dose alerts or flagged handover notes in this period.');
    for(const alert of alerts)line(alert).className='reportAlert';
-   for(const n of flags)line(noteText(n)).className='reportAlert';
+   for(const n of flags){
+    const done=getResolutions()?.get(n.id);
+    if(done)line(noteText(n)+' · Resolved by '+authorName(done.actor)+' · '+done.createdAt.toDate().toLocaleString('en-GB',{timeZone:'Europe/London'})+' UK · '+done.reason);
+    else line(noteText(n)+(getResolutions()?'':' · Status unavailable')).className='reportAlert';
+   }
    line('Recorded fluids','h3');
    metrics([['Total recorded',recorded.length?total.toLocaleString('en-GB')+' ml':'No volume recorded'],
     ['Days with a volume',recorded.length+' of '+elapsed.length],

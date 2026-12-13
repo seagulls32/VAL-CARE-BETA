@@ -454,9 +454,14 @@ test('four role browser access to fictional shared care records',async()=>{
     if(role==='Care Manager'){
      const overview=page.locator('#management');
      await overview.locator(':scope > summary').click();
-     await overview.locator('#managerFlags > summary').click();
+     await page.locator('#flagAlert .unread').first().click();
      await overview.locator('article').filter({hasText:'Fictional concern'}).getByText('Mark as read').click();
      await overview.locator('#managerRead').getByText(/Read by/).waitFor({state:'attached'});
+     await page.locator('#flagAlert .waiting').click();
+     await overview.locator('[data-draft]').fill('Fictional follow-up completed');
+     await overview.locator('[data-resolve]').click();
+     await overview.locator('#managerResolved').getByText(/Fictional follow-up completed/).waitFor({state:'attached'});
+     assert.equal(await page.locator('#flagAlert .waiting').count(),0);
      await overview.locator('#managerAudit summary').click();
      await overview.locator('#mgDate').fill('2025-03-01');
      assert.match(await overview.locator('#mgRows').innerText(),/Fictional concern/);
@@ -544,6 +549,10 @@ test('four role browser access to fictional shared care records',async()=>{
      await page.locator('#addShift').click();
      const note=page.locator('#sharedEdit');
      assert.equal(await note.locator('select').inputValue(),'Concerns & handover');
+     assert.ok(await note.locator('[name=flagged]').isChecked());
+     await note.locator('select').selectOption('Sleep');
+     assert.ok(!await note.locator('[name=flagged]').isChecked());
+     await note.locator('[name=flagged]').check();
      await note.locator('textarea').fill('Fictional night handover <b>review</b>');
      await note.locator('[type=submit]').click();
      await page.locator('#shiftNotes > summary').click();
@@ -1111,6 +1120,18 @@ test('supervisor acknowledgements are immutable and linked to one handover versi
   await assertFails(read(uid,note.id));
   await assertFails(getDocs(collection(dbFor(uid),'handoverReads')));
  }
+ const resolve=(uid,id,reason='Followed up',actor=uid)=>setDoc(doc(dbFor(uid),'handoverResolutions',id),{actor,reason,createdAt:serverTimestamp()});
+ await assertFails(resolve(owner,note.id));
+ const flagged=await addDoc(shared(dbFor('carer')),entry('carer',{flagged:true}));
+ await assertFails(addDoc(shared(dbFor('carer')),entry('carer',{flagged:'yes'})));
+ await assertFails(addDoc(shared(dbFor('carer')),entry('carer',{kind:'correction',target:flagged.id,reason:'Unflag'})));
+ await assertSucceeds(read(owner,flagged.id));
+ for(const uid of ['carer','family','suspended'])await assertFails(resolve(uid,flagged.id));
+ await assertFails(resolve(owner,flagged.id,'   '));
+ await assertFails(resolve(owner,flagged.id,'ok','manager'));
+ await assertSucceeds(resolve('manager',flagged.id));
+ await assertFails(resolve(owner,flagged.id));
+ await assertFails(deleteDoc(doc(dbFor(owner),'handoverResolutions',flagged.id)));
  await assertFails(read('manager',note.id,owner));
  await assertSucceeds(read('manager',note.id));
  await assertFails(read(owner,note.id));

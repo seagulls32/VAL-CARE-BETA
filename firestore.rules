@@ -260,6 +260,22 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/prnGuards/$(request.resource.data.prescription)).data.lastAt == request.time;
     }
 
+    function flagged(note) {
+      return note.category == 'Concerns & handover' || note.get('flagged',false) == true;
+    }
+
+    match /handoverResolutions/{id} {
+      allow read: if owner() || activeMember();
+      allow create: if supervisor()
+        && exists(/databases/$(database)/documents/handoverReads/$(id))
+        && request.resource.data.keys().hasOnly(['actor','createdAt','reason'])
+        && request.resource.data.actor == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() <= 1000
+        && request.resource.data.reason.matches('[\\s\\S]*\\S[\\s\\S]*');
+    }
+
     // A correction has its own document ID and therefore requires a new read.
     match /handoverReads/{id} {
       allow read: if supervisor();
@@ -267,14 +283,15 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['actor','createdAt'])
         && request.resource.data.actor == request.auth.uid
         && request.resource.data.createdAt == request.time
-        && get(/databases/$(database)/documents/sharedCare/$(id)).data.category == 'Concerns & handover'
+        && flagged(get(/databases/$(database)/documents/sharedCare/$(id)).data)
         && get(/databases/$(database)/documents/sharedCare/$(id)).data.kind in ['entry','correction'];
     }
 
     match /sharedCare/{id} {
       function validEntry(entry) {
         return entry.keys().hasAll(['kind','target','actor','createdAt','date','time','category','notes','reason','fluid'])
-          && entry.keys().hasOnly(['kind','target','actor','createdAt','date','time','category','notes','reason','fluid'])
+          && entry.keys().hasOnly(['kind','target','actor','createdAt','date','time','category','notes','reason','fluid','flagged'])
+          && entry.get('flagged',false) is bool
           && entry.actor == request.auth.uid && entry.createdAt == request.time
           && entry.date is string && entry.date.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
           && entry.time is string && entry.time.matches('([01][0-9]|2[0-3]):[0-5][0-9]')
@@ -291,6 +308,7 @@ service cloud.firestore {
           && entry.reason.matches('[\\s\\S]*\\S[\\s\\S]*')
           && exists(/databases/$(database)/documents/sharedCare/$(entry.target))
           && get(/databases/$(database)/documents/sharedCare/$(entry.target)).data.kind == 'entry'
+          && (entry.kind == 'void' || flagged(entry) || !flagged(get(/databases/$(database)/documents/sharedCare/$(entry.target)).data))
           && (supervisor() || get(/databases/$(database)/documents/sharedCare/$(entry.target)).data.actor == request.auth.uid);
       }
 
