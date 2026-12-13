@@ -874,7 +874,7 @@ test('phone and tablet handover preserves drafts and shows a saved observation o
   await form.locator('[name=date]').fill('2031-01-09');
   await form.locator('[name=time]').fill('21:15');
   assert.ok(await form.locator('[name=fluid]').isHidden());
-  for(const label of ['Scheduled','When needed','Notes','Write']){
+  for(const label of ['Scheduled medicines','Medicines when needed','Notes','Write']){
    await page.locator('#quick').getByText(label,{exact:true}).tap();
    assert.equal(await note.inputValue(),'Fictional evening observation');
   }
@@ -896,9 +896,9 @@ test('phone and tablet handover preserves drafts and shows a saved observation o
   await page.locator('#sharedFormFold summary').click();await page.locator('#newNote').waitFor();
   assert.ok(await form.isHidden());
   assert.match(await page.locator('#savedNote').textContent(),/Saved/);
-  for(const width of [360,768]){
+  for(const width of [320,360,390,768]){
    await page.setViewportSize({width,height:800});
-   assert.ok(await page.locator('#quick').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+   assert.ok(await page.locator('#quick').evaluate(el=>el.scrollWidth<=el.clientWidth+1 && [...el.children].every(b=>b.scrollWidth<=b.clientWidth+1)));
    assert.ok(await page.locator('#sharedSummary').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
   }
   await page.locator('#addShift').tap();

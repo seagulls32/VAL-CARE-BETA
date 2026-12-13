@@ -56,7 +56,12 @@ html{scroll-padding-top:64px}
 #quick button{flex:1 1 auto;padding:4px 2px;line-height:1.2}
 #quick{flex-wrap:nowrap}
 @media(max-width:380px){#quick button{font-size:13px}#quick{padding:4px 2px;gap:2px}}
-@media(max-width:335px){#quick{flex-wrap:wrap}#quick button{flex:1 0 30%}html{scroll-padding-top:108px}}
+@media(max-width:620px){
+ #quick{flex-wrap:wrap}
+ #quick button{flex:1 0 20%;white-space:normal;overflow-wrap:anywhere}
+ #quick button:nth-last-child(-n+2){flex-basis:46%}
+ html{scroll-padding-top:116px}
+}
 :is(.fold,#adminFold,#shiftNotes,#marReview,.delayNote)>summary{
  display:block;list-style:none;position:relative;box-sizing:border-box;min-height:48px;
  padding:14px 36px 14px 12px;cursor:pointer;overflow-wrap:anywhere
@@ -278,8 +283,8 @@ function fold(id,label){
  el.before(box);
  box.append(el);
 }
-fold('sharedMar','Scheduled medication <span id="marDay"></span>');
-fold('sharedPrn','Medication when required <span id="prnCount"></span>');
+fold('sharedMar','Scheduled medicines <span id="marDay"></span>');
+fold('sharedPrn','Medicines when needed <span id="prnCount"></span>');
 if(writable)fold('sharedForm','Write a care note');
 fold('sharedList','Care notes <span id="listCount"></span>');
 $('adminFold').open=user.uid===ownerUid&&openFolds.has('adminFold');
@@ -297,8 +302,9 @@ function showEditor(open){
  $('sharedEdit').hidden=!open;
  $('newNote').hidden=open;
 }
-const links=[['shared','Home'],['sharedList','Notes'],...(writable?[['sharedForm','Write']]:[]),['sharedMar','Scheduled'],['sharedPrn','When needed']];
+const links=[['shared','Home'],['sharedList','Notes'],...(writable?[['sharedForm','Write']]:[])];
 if(user.uid===ownerUid)links.push(['app','Admin']);
+links.push(['sharedMar','Scheduled medicines'],['sharedPrn','Medicines when needed']);
 for(const [id,title] of links){
  const button=document.createElement('button');
  button.textContent=title;
@@ -566,7 +572,7 @@ function openPrn(panel,user,role,live,report=()=>{}){
   if(!live())return;
   refresh=[];
   report('',errors.length?'Records for medication when required are unavailable.':!ready.every(Boolean)?'Checking medication when required…':'');
-  panel.innerHTML='<h3>Medication when required — fictional pilot only</h3><p>Fixed doses only. Check the prescription and all other medication records before administration. This pilot is not approved for real care.</p>';
+  panel.innerHTML='<h3>Medicines when needed — fictional pilot only</h3><p>Fixed doses only. Check the prescription and all other medication records before administration. This pilot is not approved for real care.</p>';
   if(errors.length){medicationUnavailable(panel,'Medication when required',errors);return;}
   if(!ready.every(Boolean)){panel.append('Awaiting server confirmation');return;}
   const [prescriptions,guards,events,stops]=rows;
@@ -807,7 +813,7 @@ function openMar(user,role,live,homeDate,register,careReady){
   if(jump)jump.disabled=!ready.every(Boolean);
   if(errors.length){panel.replaceChildren();medicationUnavailable(panel,'Scheduled medication',errors);return;}
   if(!ready.every(Boolean)){panel.textContent='Scheduled medication — awaiting server confirmation';return;}
-  panel.innerHTML='<h3>Scheduled medication — fictional pilot</h3><p>Separate from legacy medication records. Corrections retain the original outcome. Delayed doses require supervisor follow-up.</p><label>Date<input id=marDate type=date></label><div id=marRows></div><div id=marInput></div>';
+  panel.innerHTML='<h3>Scheduled medicines — fictional pilot</h3><p>Separate from legacy medication records. Corrections retain the original outcome. Delayed doses require supervisor follow-up.</p><label>Date<input id=marDate type=date></label><div id=marRows></div><div id=marInput></div>';
   $('marDate').value=selected;
   $('marDate').onchange=e=>{
    const date=e.target.value;
