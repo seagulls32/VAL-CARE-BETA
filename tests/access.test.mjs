@@ -425,7 +425,9 @@ test('four role browser access to fictional shared care records',async()=>{
   const refused=await addDoc(collection(dbFor(owner),'marSchedules'),{name:'Fictional refusal',dose:'One unit',date:'2025-03-01',due:'08:30'});
   await setDoc(doc(dbFor('carer'),'marOutcomes',refused.id),{actor:'carer',createdAt:serverTimestamp(),status:'Refused',actual:'08:31',notes:'Declined'});
   const review=(uid,id,status)=>setDoc(doc(dbFor(uid),'marReviews',id+'_original'),{target:id,version:'original',actor:uid,createdAt:serverTimestamp(),status,reason:'Checked'});
-  await assertFails(review('manager',refused.id,'Refused'));
+  await assertFails(review('carer',refused.id,'Refused'));
+  await assertFails(review('family',refused.id,'Refused'));
+  await assertFails(review('suspended',refused.id,'Refused'));
   await assertFails(review(owner,revised.id,'Refused'));
   for(const [i,role] of ['Administrator','Care Manager','Carer','Family'].entries()){
    const email='fictional-role-'+i+'@example.test',password='emulator-only-role-password';
@@ -445,6 +447,25 @@ test('four role browser access to fictional shared care records',async()=>{
   assert.equal(await page.locator('#shared .fold[open]').count(),0);
     assert.equal(await page.locator('#sharedFormFold').count(),role==='Family'?0:1);
     assert.equal(await page.locator('#ownerActivity').count(),0);
+    await page.locator('#sharedDate').waitFor();
+    for(const selector of ['#management','#gp','#reviewTotals']){
+     assert.equal(await page.locator(selector).count(),i<2?1:0,role+' '+selector);
+    }
+    if(role==='Care Manager'){
+     const overview=page.locator('#management');
+     await overview.locator(':scope > summary').click();
+     await overview.locator('#managerFlags > summary').click();
+     await overview.locator('article').filter({hasText:'Fictional concern'}).getByText('Mark as read').click();
+     await overview.locator('#managerRead').getByText(/Read by/).waitFor({state:'attached'});
+     await overview.locator('#managerAudit summary').click();
+     await overview.locator('#mgDate').fill('2025-03-01');
+     assert.match(await overview.locator('#mgRows').innerText(),/Fictional concern/);
+     await overview.locator('#goReport').click();
+     await page.locator('#gpShow').click();
+     await page.locator('#gpOutput h2').waitFor();
+     await page.locator('#gp > summary').click();
+     await overview.locator(':scope > summary').click();
+    }
     assert.doesNotMatch(await page.locator('#quick').innerText(),/\b(PRN|MAR)\b/);
     if(role==='Administrator'){
      const warning=page.locator('#dashAlerts button').filter({hasText:'Fictional refusal'});
@@ -563,7 +584,7 @@ test('four role browser access to fictional shared care records',async()=>{
      await form.locator('[value=resolved]').check();
      assert.equal(await form.locator('[name=actual]').inputValue(),'');
      await form.locator('select').selectOption('Refused');
-     assert.match(await form.locator('#reviewHint').innerText(),/separate administrator review/);
+     assert.match(await form.locator('#reviewHint').innerText(),/separate supervisor review/);
      await form.locator('select').selectOption('Given');
      await form.locator('[name=actual]').fill('08:45');
      await form.locator('[name=notes]').fill('Fictional follow-up');
@@ -1079,4 +1100,24 @@ test('owner schedules two daily times for exactly seven shared dates',async()=>{
   assert.equal(await med.inputValue(),today);
   assert.equal(await page.locator('#sharedMar .dateNotice').textContent(),'');
  }finally{await browser.close();}
+});
+
+test('supervisor acknowledgements are immutable and linked to one handover version',async()=>{
+ const note=await addDoc(shared(dbFor('carer')),entry('carer',{category:'Concerns & handover',fluid:0}));
+ const read=(uid,id,actor=uid)=>setDoc(doc(dbFor(uid),'handoverReads',id),{actor,createdAt:serverTimestamp()});
+ for(const uid of ['carer','family','suspended']){
+  await assertFails(read(uid,note.id));
+  await assertFails(getDocs(collection(dbFor(uid),'handoverReads')));
+ }
+ await assertFails(read('manager',note.id,owner));
+ await assertSucceeds(read('manager',note.id));
+ await assertFails(read(owner,note.id));
+ await assertFails(deleteDoc(doc(dbFor(owner),'handoverReads',note.id)));
+ const corrected=await addDoc(shared(dbFor('manager')),entry('manager',{category:'Concerns & handover',fluid:0,kind:'correction',target:note.id,reason:'Test'}));
+ await assertSucceeds(read(owner,corrected.id));
+ const other=await addDoc(shared(dbFor('carer')),entry('carer'));
+ await assertFails(read('manager',other.id));
+ const dose=await addDoc(collection(dbFor(owner),'marSchedules'),{name:'Test review',date:'2025-01-01',due:'10:00',dose:'Training only'});
+ await setDoc(doc(dbFor('carer'),'marOutcomes',dose.id),{actor:'carer',status:'Omitted',actual:'10:00',createdAt:serverTimestamp(),notes:'Test'});
+ await assertSucceeds(setDoc(doc(dbFor('manager'),'marReviews',dose.id+'_original'),{actor:'manager',status:'Omitted',version:'original',target:dose.id,reason:'Test',createdAt:serverTimestamp()}));
 });
