@@ -410,6 +410,14 @@ test('four role browser access to fictional shared care records',async()=>{
   await setDoc(doc(dbFor(owner),'marChanges',revised.id),amendment());
   const original=doc(dbFor('carer'),'marOutcomes',revised.id);
   await setDoc(original,{actor:'carer',createdAt:serverTimestamp(),status:'Delayed',actual:'08:31',notes:'Fictional delay'});
+  await addDoc(shared(dbFor('carer')),{...entry('carer'),date:'2025-03-01',category:'Health & wellbeing',fluid:0,notes:'Fictional wellbeing observation'});
+  await addDoc(shared(dbFor('carer')),{...entry('carer'),date:'2025-02-28',category:'Food & drink',fluid:220,notes:'Fictional water'});
+  await addDoc(shared(dbFor('carer')),entry('carer',{date:'2025-03-01',category:'Sleep',fluid:0,notes:'I noticed — fictional longer nap'}));
+  const refused=await addDoc(collection(dbFor(owner),'marSchedules'),{name:'Fictional refusal',dose:'One unit',date:'2025-03-01',due:'08:30'});
+  await setDoc(doc(dbFor('carer'),'marOutcomes',refused.id),{actor:'carer',createdAt:serverTimestamp(),status:'Refused',actual:'08:31',notes:'Declined'});
+  const review=(uid,id,status)=>setDoc(doc(dbFor(uid),'marReviews',id+'_original'),{target:id,version:'original',actor:uid,createdAt:serverTimestamp(),status,reason:'Checked'});
+  await assertFails(review('manager',refused.id,'Refused'));
+  await assertFails(review(owner,revised.id,'Refused'));
   for(const [i,role] of ['Administrator','Care Manager','Carer','Family'].entries()){
    const email='fictional-role-'+i+'@example.test',password='emulator-only-role-password';
    const response=await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-key',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password,returnSecureToken:true})});
@@ -429,7 +437,41 @@ test('four role browser access to fictional shared care records',async()=>{
     assert.equal(await page.locator('#sharedFormFold').count(),role==='Family'?0:1);
     assert.equal(await page.locator('#ownerActivity').count(),0);
     assert.doesNotMatch(await page.locator('#quick').innerText(),/\b(PRN|MAR)\b/);
-    await page.locator('#quick').getByText('When needed').click();
+    if(role==='Administrator'){
+     const warning=page.locator('#dashAlerts button').filter({hasText:'Fictional refusal'});
+     await warning.click();
+     assert.equal(await page.locator('#marDate').inputValue(),'2025-03-01');
+     const accept=d=>d.accept(d.type()==='prompt'?'Fictional review complete':undefined);
+     page.on('dialog',accept);
+     await page.getByRole('button',{name:'Mark resolved'}).click();
+     await warning.waitFor({state:'detached'});
+     page.off('dialog',accept);
+     await page.locator('#marRows summary').click();
+     await page.locator('#marRows').getByText(/Fictional review complete/).waitFor();
+     await assertFails(review(owner,refused.id,'Refused'));
+     await page.locator('#sharedDate').fill('2025-03-01');
+     await page.locator('#gp summary').click();
+     await page.locator('#gpShow').click();
+     const report=page.locator('#gpOutput');
+     assert.match(await report.innerText(),/220 ml recorded across 1 of 7 days/);
+     assert.match(await report.innerText(),/Fictional review complete/);
+     assert.match(await report.innerText(),/Fictional wellbeing observation/);
+     assert.match(await report.innerText(),/Sleep · I noticed — fictional longer nap/);
+     await page.locator('#gpPeriod').selectOption('month');
+     await page.locator('#gpShow').click();
+     assert.match(await report.innerText(),/31.03.2025 · No volume recorded/);
+     assert.doesNotMatch(await report.innerText(),/220 ml/);
+     await page.emulateMedia({media:'print'});
+     assert.ok(await page.locator('#quick').isHidden());
+     assert.ok(await report.isVisible());
+     await page.emulateMedia({media:'screen'});
+     await page.locator('#gp summary').click();
+     await page.locator('#dashAlerts button').filter({hasText:'Fictional revised tablet'}).click();
+     await page.locator('#marRows .delayNote p').waitFor();
+     assert.equal(await page.locator('#marDate').inputValue(),'2030-01-02');
+    }
+    await page.locator('#prnAlert button').filter({hasText:'Fictional incomplete PRN'}).click();
+    assert.match(await page.locator('article:focus').innerText(),/history incomplete/);
     const prn=page.locator('article').filter({hasText:'Fictional rehearsal PRN'});
     await prn.waitFor();
     assert.match(await prn.textContent(),/1 hour between doses. Maximum 4 doses in any 24 hours/);
@@ -447,7 +489,7 @@ test('four role browser access to fictional shared care records',async()=>{
      assert.equal(await note.locator('select').inputValue(),'Concerns & handover');
      await note.locator('textarea').fill('Fictional night handover <b>review</b>');
      await note.locator('[type=submit]').click();
-     await page.locator('#shiftNotes summary').click();
+     await page.locator('#shiftNotes > summary').click();
      await page.locator('#shiftNotes').getByText(/Fictional night handover/).waitFor();
      assert.match(await page.locator('#shiftNotes').textContent(),/Fictional night handover <b>review<.b>/);
     }
@@ -749,7 +791,7 @@ test('family browser displays multiple revision warning and full fictional audit
   const drink=await addDoc(care,entry('carer',{date:drinkDate,notes:'Fictional tea'}));
   await addDoc(care,entry('carer',{date:drinkDate,kind:'correction',target:drink.id,reason:'Measured again',fluid:90,notes:'Corrected tea'}));
   await page.locator('#sharedDate').fill(drinkDate);
-  await shift.locator('summary').click();
+  await shift.locator(':scope > summary').click();
   await shift.getByText('90 ml at 12:00',{exact:true}).waitFor();
   assert.equal(await page.locator('#sharedSummary .metric').first().textContent(),'90 ml');
   await page.locator('#jumpDrink').click();
@@ -789,6 +831,11 @@ test('phone and tablet handover preserves drafts and shows a saved observation o
   assert.equal(await note.inputValue(),'Washed.\nDressed.');
   await note.fill('');
   await form.locator('select').selectOption({label:'Health & wellbeing'});
+  await page.locator('#observation').getByText('Mum said').tap();
+  assert.equal(await note.inputValue(),'Mum said — ');
+  await form.locator('select').selectOption({label:'Sleep'});
+  await page.locator('#observation').getByText(/How long was she awake/).waitFor();
+  await form.locator('select').selectOption({label:'Health & wellbeing'});
   await note.fill('Fictional evening observation');
   assert.equal(await page.locator('#expandAll,#collapseAll').count(),0);
   const heading=page.locator('#sharedFormFold > summary');
@@ -822,7 +869,9 @@ test('phone and tablet handover preserves drafts and shows a saved observation o
   await form.locator('[name=fluid]').fill('0');
   await form.locator('[type=submit]').tap();
   const shift=page.locator('#shiftNotes');
-  await shift.locator('summary').tap();
+  await shift.locator(':scope > summary').tap();
+  assert.ok(await shift.getByText(/Fictional evening observation/).isHidden());
+  await page.locator('#shiftHealth summary').tap();
   await shift.getByText(/Fictional evening observation/).waitFor();
   await page.locator('#sharedFormFold summary').click();await page.locator('#newNote').waitFor();
   assert.ok(await form.isHidden());
@@ -839,8 +888,9 @@ test('phone and tablet handover preserves drafts and shows a saved observation o
   await shift.getByText(/Fictional morning visit requested/).waitFor();
   await page.reload();
   await page.locator('#sharedDate').fill('2031-01-09');
-  await shift.locator('summary').tap();
+  await shift.locator(':scope > summary').tap();
   await shift.getByText(/Fictional morning visit requested/).waitFor();
+  await page.locator('#shiftHealth summary').tap();
   assert.match(await shift.innerText(),/21:15/);
   const busyDay='2032-05-10';
   await env.withSecurityRulesDisabled(async ctx=>{
@@ -870,7 +920,7 @@ test('phone and tablet handover preserves drafts and shows a saved observation o
   await outcome.getByText('Pending',{exact:true}).waitFor();
   await page.locator('#sharedMarFold > summary').tap();
   await page.clock.fastForward(130000);
-  await page.locator('#dashAlerts').getByText(/overdue/).waitFor();
+  await page.locator('#dashAlerts button').filter({hasText:'Fictional clock test'}).filter({hasText:/overdue/}).waitFor();
   assert.ok(await outcome.isHidden());
   await page.locator('#jumpMar').tap();
   await outcome.getByText(/OVERDUE/).waitFor();

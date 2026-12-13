@@ -28,7 +28,7 @@ html{scroll-padding-top:64px}
 #sharedList .preview{margin:4px 0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 #sharedList .expanded .preview{display:block;white-space:pre-wrap}
 #sharedList summary{cursor:pointer;padding:8px 0}
-#careChoices button{background:#edf6f6;color:#234653;margin:2px;min-height:44px}
+#careChoices button,#observation button{background:#edf6f6;color:#234653;margin:2px;min-height:44px}
 #careChoices{margin-bottom:10px}
 #marReview summary,.delayNote summary{cursor:pointer;padding:12px 6px;font-weight:600;overflow-wrap:anywhere}
 #marReview summary{background:#edf5f6;border-radius:8px}
@@ -76,6 +76,17 @@ summary:focus-visible{outline:3px solid #ae6600;outline-offset:-3px}
 #ownerActivity{border-top:1px solid #cadbde;margin:8px 0}
 #ownerActivity button{width:100%;background:white;color:#234653;text-align:left}
 #view:empty{display:none}
+#dashAlerts:has(button),#prnAlert:has(button){display:grid;gap:8px;background:none;border:0;padding:0}
+.reviewLink{width:100%;text-align:left;white-space:normal;overflow-wrap:anywhere;background:#fff0ee;color:#84232d;border-left:4px solid currentColor}
+#prnAlert .reviewLink{background:#fff0d5;color:#683700}
+.reviewLink span{display:block;margin-top:5px;text-decoration:underline}
+article[data-record]:focus{outline:3px solid #22756d;outline-offset:2px}
+#gpOutput{overflow-wrap:anywhere;white-space:pre-line}
+@media print{
+ body:has(#gp[open] #gpOutput h2)>:not(#shared),body:has(#gp[open] #gpOutput h2) #shared>section>:not(#gp),#gp>:not(#gpOutput),#gp button{display:none!important}
+ #gp,#gpOutput,#shared,#shared>section{padding:0;border:none;background:white;color:black;max-width:none}
+ #gpOutput h3{break-after:avoid}
+}
 </style><header><h2>Val's Care Record</h2>Beta 0.16 · Development candidate</header><aside>Fictional data only. Shared care pilot; not approved for actual care.</aside><main><section id="login"><form id="loginform"><h2>Account sign-in</h2><input name="email" type="email" autocomplete="username" autocapitalize="none" placeholder="Email" required><input name="password" type="password" autocomplete="current-password" placeholder="Password" required><button>Sign in</button></form>
 <button type="button" id="forgot" style="margin-top:10px;background:white;color:#234653">Forgot password?</button>
 <p id="resetMessage" role="status"></p>
@@ -83,7 +94,7 @@ summary:focus-visible{outline:3px solid #ae6600;outline-offset:-3px}
 import {createSignOut} from './sign-out.mjs';
 import {initializeApp,deleteApp} from 'https://www.gstatic.com/firebasejs/13.5.0/firebase-app.js';
 import {getAuth,signInWithCustomToken,signInWithEmailAndPassword,onAuthStateChanged,signOut,setPersistence,browserSessionPersistence,inMemoryPersistence,createUserWithEmailAndPassword,sendPasswordResetEmail,connectAuthEmulator} from 'https://www.gstatic.com/firebasejs/13.5.0/firebase-auth.js';
-import {getFirestore,doc,runTransaction,getDocs,collection,serverTimestamp,addDoc,onSnapshot,getDocFromServer,connectFirestoreEmulator} from 'https://www.gstatic.com/firebasejs/13.5.0/firebase-firestore.js';
+import {getFirestore,setDoc,doc,runTransaction,getDocs,collection,serverTimestamp,addDoc,onSnapshot,getDocFromServer,connectFirestoreEmulator} from 'https://www.gstatic.com/firebasejs/13.5.0/firebase-firestore.js';
 const localTest = location.hostname === "127.0.0.1" && new URLSearchParams(location.search).has("emulator");
 const app=initializeApp(localTest ? {projectId:"demo-val-care-beta", apiKey:"demo-key"} : {apiKey:'AIzaSyBSNyzaTgEsE4sBdOQ8RJdRQQWWQhbR7lM',authDomain:'val-care-beta.firebaseapp.com',projectId:'val-care-beta',storageBucket:'val-care-beta.firebasestorage.app',messagingSenderId:'1076782930539',appId:'1:1076782930539:web:613477de25cb7a11f46f2e'}),auth=getAuth(app),db=getFirestore(app),ref=doc(db,'beta','logbook');
 if (localTest) {
@@ -246,9 +257,10 @@ function closeShared(){
 $("quick")?.remove();stopMar();stopMar=()=>{};stopCount();stopCount=()=>{};activeCount=null;stopNames();stopNames=()=>{};names.clear();sharedAudit=[];sharedRecords=[];if(data&&['Audit','Overview','Care records'].includes(tab))render();sharedEpoch++;stopShared();stopShared=()=>{};$('shared').hidden=true;$('shared').replaceChildren();}
 function openShared(user,role){closeShared();const epoch=sharedEpoch, panel=$('shared'), writable=role!=='Family', supervisor=['Administrator','Care Manager'].includes(role);panel.hidden=false;panel.innerHTML=`<section><h2>Care dashboard</h2><p>Signed in as ${E(role)}. Earlier records are separate.</p><p id=sharedStatus>Waiting for server…</p><div id=sharedSummary></div>
 <div id=prnAlert role=status></div>
+${role==='Administrator'?'<details class=fold id=gp><summary>GP summary</summary><label>Period<select id=gpPeriod><option value=week>7 days ending on the record date</option><option value=month>Calendar month of the record date</option></select></label><button id=gpShow>View summary</button><div id=gpOutput></div></details>':''}
 <div id=savedNote role=status></div><div id=sharedForm></div><div id=sharedList></div><section id=sharedMar></section></section>`;const live=()=>epoch===sharedEpoch&&auth.currentUser?.uid===user.uid;let entries=[],serverReady=false,sharedDay=today();
 let refreshDashboard=()=>{};
-stopMar=openMar(user,role,live,()=>sharedDay,fn=>{refreshDashboard=fn;});
+stopMar=openMar(user,role,live,()=>sharedDay,fn=>{refreshDashboard=fn;},()=>serverReady);
 const quick=document.createElement('nav');
 quick.id='quick';
 quick.setAttribute('aria-label','Jump to section');
@@ -323,35 +335,63 @@ function form(kind='entry',target=null){if(!writable||!live()||!serverReady||!na
   };
   choices.append(btn);
  }
- editor.elements.notes.closest('label').before(choices);
+ const observation=document.createElement('div');
+ observation.id='observation';
+ const guide=document.createElement('p');
+ observation.append(guide);
+ for(const label of ['Mum said','I noticed','What I did']){
+  const button=document.createElement('button');
+  button.type='button';
+  button.textContent=label;
+  button.onclick=()=>{
+   const field=editor.elements.notes;
+   const text=field.value.trimEnd();
+   const value=(text?text+'\n':'')+label+' — ';
+   if(value.length>=field.maxLength){alert('Shorten the note first.');return;}
+   field.value=value;
+   editor.dataset.edited='true';
+   field.focus();
+   field.setSelectionRange(value.length,value.length);
+  };
+  observation.append(button);
+ }
+ editor.elements.notes.closest('label').before(choices,observation);
  const syncCategory=()=>{
   syncFluid();
+  const category=editor.elements.category.value;
+  observation.hidden=kind==='void'||!['Health & wellbeing','Sleep'].includes(category);
+  guide.textContent=category==='Sleep'?'When did she sleep or wake? How long was she awake? What changed from usual?':'Use her own words if possible. What changed, when did it start and how long did it last?';
+  editor.elements.notes.placeholder=observation.hidden?'What happened? What did you do?':'Write a note or tap a prompt above.';
   choices.hidden=kind==='void'||editor.elements.category.value!=='Personal care';
  };
  editor.elements.category.onchange=syncCategory;
  syncCategory();
  $('sharedEdit').oninput=e=>e.currentTarget.dataset.edited='true';$('sharedCancel').onclick=()=>form();$('sharedEdit').onsubmit=async e=>{e.preventDefault();if(!live()||!serverReady||!navigator.onLine)return;const f=e.target,v=Object.fromEntries(new FormData(f));if(!v.notes.trim()){alert('Enter notes before saving.');return;}
+if(kind!=='void'&&v.notes.split('\n').some(line=>/^(Mum said|I noticed|What I did) —$/.test(line.trim()))){alert('Complete or remove the empty prompt.');return;}
 if(kind!=='entry'&&!v.reason.trim()){alert('Enter a reason for this change.');return;}
 if(v.category!=='Food & drink'&&Number(v.fluid)>0){alert('Choose Food & drink to record fluids, or clear the fluid amount.');return;}
 if(f.querySelector('[type=submit]').disabled)return;const b=f.querySelector('[type=submit]');b.disabled=true;try{await addDoc(collection(db,'sharedCare'),{kind,target:target?.id||'',actor:user.uid,createdAt:serverTimestamp(),date:v.date,time:v.time,category:v.category,notes:v.notes.trim(),reason:v.reason?.trim()||'',fluid:v.category==='Food & drink'?Number(v.fluid):0});if(live()){ if(f.isConnected){sharedDay=v.date;noteFilter='';noteLimit=8;form();drawEntries();showEditor(false);$('sharedFormFold').open=false;$('sharedListFold').open=true;$('savedNote').textContent='Saved · '+uk(v.date)+' at '+v.time;jump('savedNote');}$('sharedStatus').textContent='Saved to server';}}catch(err){if(live())$('sharedStatus').textContent='Save failed: '+err.code;}finally{b.disabled=false;}};}
-stopShared=onSnapshot(collection(db,'sharedCare'),{includeMetadataChanges:true},snap=>{if(!live())return;serverReady=!snap.metadata.fromCache;if(!serverReady){sharedAudit=[];sharedRecords=[];if(data&&['Audit','Overview','Care records'].includes(tab))render();$('sharedSummary').replaceChildren();$('listCount').textContent='';$('sharedList').replaceChildren();$('savedNote').textContent='';$('sharedForm').replaceChildren();$('sharedStatus').textContent='Waiting for server confirmation';return;}entries=snap.docs.filter(d=>!d.metadata.hasPendingWrites).map(d=>({...d.data(),id:d.id})).sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0)||(b.createdAt?.nanoseconds||0)-(a.createdAt?.nanoseconds||0)||b.id.localeCompare(a.id));drawEntries();},err=>{if(live()){serverReady=false;sharedAudit=[];sharedRecords=[];if(data&&['Audit','Overview','Care records'].includes(tab))render();$('savedNote').textContent='';$('sharedForm').replaceChildren();$('sharedSummary').replaceChildren();$('listCount').textContent='';$('sharedList').replaceChildren();$('sharedStatus').textContent='Access unavailable: '+err.code;}});
+stopShared=onSnapshot(collection(db,'sharedCare'),{includeMetadataChanges:true},snap=>{if(!live())return;serverReady=!snap.metadata.fromCache;if(!serverReady){$('gpOutput')?.replaceChildren();sharedAudit=[];sharedRecords=[];if(data&&['Audit','Overview','Care records'].includes(tab))render();$('sharedSummary').replaceChildren();$('listCount').textContent='';$('sharedList').replaceChildren();$('savedNote').textContent='';$('sharedForm').replaceChildren();$('sharedStatus').textContent='Waiting for server confirmation';return;}entries=snap.docs.filter(d=>!d.metadata.hasPendingWrites).map(d=>({...d.data(),id:d.id})).sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0)||(b.createdAt?.nanoseconds||0)-(a.createdAt?.nanoseconds||0)||b.id.localeCompare(a.id));drawEntries();},err=>{if(live()){serverReady=false;$('gpOutput')?.replaceChildren();sharedAudit=[];sharedRecords=[];if(data&&['Audit','Overview','Care records'].includes(tab))render();$('savedNote').textContent='';$('sharedForm').replaceChildren();$('sharedSummary').replaceChildren();$('listCount').textContent='';$('sharedList').replaceChildren();$('sharedStatus').textContent='Access unavailable: '+err.code;}});
 function shiftNotes(daily){
  const recent=[...daily].sort((a,b)=>b.time.localeCompare(a.time));
- const block=(heading,items)=>'<h4>'+heading+'</h4>'+(items.map(x=>
+ const notes=items=>items.map(x=>
   '<p><b>'+E(x.time)+' · '+E(authorName(x.actor))+'</b>'+(x.kind==='correction'?' (corrected)':'')+
-  '<br>'+E(x.notes)+(x.fluid?' · '+E(x.fluid)+' ml':'')+'</p>').join('')||'<p>No entries recorded.</p>');
+  '<br>'+E(x.notes)+(x.fluid?' · '+E(x.fluid)+' ml':'')+'</p>').join('');
+ const group=(id,label,items)=>items.length?'<details class="delayNote" id="'+id+'"'+($(id)?.open?' open':'')+'><summary>'+label+' · '+items.length+'</summary>'+notes(items)+'</details>':'';
  const flagged=recent.filter(x=>x.category==='Concerns & handover');
- const observations=recent.filter(x=>x.category==='Health & wellbeing');
+ const health=recent.filter(x=>x.category==='Health & wellbeing');
+ const sleep=recent.filter(x=>x.category==='Sleep');
  const drinks=recent.filter(x=>x.category==='Food & drink'&&Number(x.fluid)>0);
- const other=recent.filter(x=>!flagged.includes(x)&&!observations.includes(x));
+ const other=recent.filter(x=>!['Concerns & handover','Health & wellbeing','Sleep'].includes(x.category));
  const warning=recent.some(x=>x.multiple)?'<p role="status">Multiple revisions. Check the audit history before relying on this summary.</p>':'';
  return '<details id="shiftNotes"'+(($('shiftNotes')?.open??openFolds.has('shiftNotes'))?' open':'')+'><summary>Shift handover · '+E(uk(sharedDay))+' · '+flagged.length+' flagged</summary>'+
-  '<p>Latest notes first. Check scheduled and as-needed medicines separately.</p>'+warning+
-  block('Concerns &amp; handover',flagged)+block('Health &amp; wellbeing',observations)+
-  '<h4>Total drinks recorded</h4><p>'+drinks.reduce((n,x)=>n+Number(x.fluid),0)+' ml on this date</p><h4>Last recorded drink</h4><p>'+(drinks.length?E(drinks[0].fluid)+' ml at '+E(drinks[0].time):'No volume recorded.')+'</p>'+
-  '<h4>Other care</h4>'+ (other.map(x=>'<p><b>'+E(x.time)+' · '+E(x.category)+'</b><br>'+E(x.notes)+(x.fluid?' · '+E(x.fluid)+' ml':'')+' · '+E(authorName(x.actor))+'</p>').join('')||'<p>No other entries recorded.</p>')+'</details>';
+  warning+notes(flagged)+
+  '<p>Fluids · '+(drinks.length?drinks.reduce((n,x)=>n+Number(x.fluid),0)+' ml · Last drink <span>'+E(drinks[0].fluid)+' ml at '+E(drinks[0].time)+'</span>':'<span>No volume recorded.</span>')+'</p>'+
+  '<small>Check medication separately.</small>'+
+  group('shiftHealth','Health &amp; wellbeing',health)+group('shiftSleep','Sleep',sleep)+
+  group('shiftOther','Routine care',other.map(x=>({...x,notes:x.category+' — '+x.notes})))+'</details>';
 }
-function drawEntries(){if(!live()||!serverReady)return;sharedRecords=entries.filter(x=>x.kind==='entry').map(x=>{const revisions=entries.filter(y=>y.target===x.id),latest=revisions[0]||x;return {...latest,originalActor:x.actor,voided:latest.kind==='void',multiple:revisions.length>1};});sharedAudit=entries.map(x=>({who:x.actor,actor:x.actor,action:sharedAction(x.kind),timestamp:x.createdAt?.toMillis()||0,when:x.createdAt?.toDate().toLocaleString('en-GB',{timeZone:'Europe/London'})||'',detail:JSON.stringify({after:x})}));if(data&&['Audit','Overview','Care records'].includes(tab))render();$('sharedStatus').textContent='Server connected';if(writable&&!$('sharedEdit'))form();const daily=sharedRecords.filter(x=>x.date===sharedDay&&!x.voided);const drinks=daily.filter(x=>Number(x.fluid)>0).sort((a,b)=>b.time.localeCompare(a.time));
+function drawEntries(){if(!live()||!serverReady)return;$('gpOutput')?.replaceChildren();sharedRecords=entries.filter(x=>x.kind==='entry').map(x=>{const revisions=entries.filter(y=>y.target===x.id),latest=revisions[0]||x;return {...latest,originalActor:x.actor,voided:latest.kind==='void',multiple:revisions.length>1};});sharedAudit=entries.map(x=>({who:x.actor,actor:x.actor,action:sharedAction(x.kind),timestamp:x.createdAt?.toMillis()||0,when:x.createdAt?.toDate().toLocaleString('en-GB',{timeZone:'Europe/London'})||'',detail:JSON.stringify({after:x})}));if(data&&['Audit','Overview','Care records'].includes(tab))render();$('sharedStatus').textContent='Server connected';if(writable&&!$('sharedEdit'))form();const daily=sharedRecords.filter(x=>x.date===sharedDay&&!x.voided);const drinks=daily.filter(x=>Number(x.fluid)>0).sort((a,b)=>b.time.localeCompare(a.time));
 const flags=daily.filter(x=>x.category==='Concerns & handover').length;
 $('listCount').textContent='· '+daily.length+' active';
 $('sharedSummary').innerHTML=`<label>Record date<input id=sharedDate type=date value="${E(sharedDay)}"></label>
@@ -527,7 +567,7 @@ function openPrn(panel,user,role,live,report=()=>{}){
   if(errors.length){medicationUnavailable(panel,'Medication when required',errors);return;}
   if(!ready.every(Boolean)){panel.append('Awaiting server confirmation');return;}
   const [prescriptions,guards,events,stops]=rows;
-  let activeCount=0,issues=0;
+  let activeCount=0;const issues=[];
   for(const p of prescriptions){
    const g=guards.find(x=>x.id===p.id),stop=stops.find(x=>x.id===p.id);
    const recent=events.filter(e=>e.prescription===p.id).sort((a,b)=>b.createdAt.toMillis()-a.createdAt.toMillis());
@@ -536,7 +576,12 @@ function openPrn(panel,user,role,live,report=()=>{}){
    const next=g?new Date(Math.max(g.lastAt.toMillis()+p.intervalMinutes*60000,recent.length>=p.maxDoses?recent[p.maxDoses-1].createdAt.toMillis()+p.periodMinutes*60000:0)):null;
    const article=document.createElement('article');
    const issue=problem(p);
-   if(!stop){activeCount++;if(issue||!consistent)issues++;}
+   article.dataset.record=p.id;
+   if(!stop){
+    activeCount++;
+    if(issue||!consistent)issues.push({id:p.id,title:p.name+' · '+p.dose,
+     action:!consistent?'History incomplete. Refresh and check the record.':issue+(owner&&!g&&!recent.length?' Review prescription.':' Ask the administrator to review.')});
+   }
    article.innerHTML='<b>'+E(p.name)+' · '+E(p.dose)+'</b><p style="white-space:pre-line">'+E(p.instructions)+'</p><p>'+E(summary(p))+'</p><p>'+
     (stop?'Discontinued — '+E(stop.reason):issue?E(issue):!consistent?'Administration history incomplete. Refresh and review before recording.':next?'Last recorded (UK): '+E(london(g.lastAt))+'<br>Earliest time under pilot limits (UK): '+E(next.toLocaleString('en-GB',{timeZone:'Europe/London'})):'No administration recorded')+'</p>';
    const usable=!stop&&consistent&&!issue;
@@ -603,7 +648,7 @@ function openPrn(panel,user,role,live,report=()=>{}){
    }
    const history=document.createElement('details');history.innerHTML='<summary>Administration history</summary>'+recent.map(e=>'<p>'+E(london(e.createdAt))+' · '+E(authorName(e.actor))+' · '+E(e.reason)+'</p>').join('');article.append(history);panel.append(article);
   }
-  report('· '+activeCount+' active',issues?issues+(issues===1?' prescription needs review.':' prescriptions need review.')+' Check medication when required.':'');
+  report('· '+activeCount+' active','',issues,{prescriptions,events});
   if(owner){
    const b=document.createElement('button');
    b.textContent='Add fictional prescription';
@@ -616,13 +661,104 @@ function openPrn(panel,user,role,live,report=()=>{}){
  return ()=>{clearInterval(timer);stops.forEach(fn=>fn());panel.remove();};
 }
 
-function openMar(user,role,live,homeDate,register){
+function openMar(user,role,live,homeDate,register,careReady){
+ let asNeeded;
  const errors=[];
- const panel=$('sharedMar');const prnPanel=document.createElement('section');panel.after(prnPanel);const stopPrn=openPrn(prnPanel,user,role,live,(count,warning)=>{
+ const panel=$('sharedMar');const prnPanel=document.createElement('section');panel.after(prnPanel);const stopPrn=openPrn(prnPanel,user,role,live,(count,warning,issues,records)=>{
+  asNeeded=records;$('gpOutput')?.replaceChildren();
   if($('prnCount'))$('prnCount').textContent=count;
-  $('prnAlert').textContent=warning;
+  if(issues)linksFor($('prnAlert'),issues,prnPanel);
+  else $('prnAlert').textContent=warning;
  });let schedules=[],outcomes=new Map(),corrections=[],discontinued=new Map(),changes=new Map(),ready=[false,false,false,false,false],selected=today(),saving=false;
  const writable=role!=='Family';
+ const admin=role==='Administrator';
+ let reviews=new Map(),reviewsReady=false;
+ const reviewKey=(id,o)=>id+'_'+(o.target?o.id:'original');
+ if(admin){
+  const output=$('gpOutput');
+  $('gpPeriod').onchange=()=>output.replaceChildren();
+  $('gpShow').onclick=()=>{
+   if(!live()||idleExpired||!navigator.onLine||!careReady()||errors.length||!ready.every(Boolean)||!asNeeded){
+    output.textContent='Wait for all shared records to connect, then try again.';return;
+   }
+   const month=$('gpPeriod').value==='month',date=homeDate();
+   const start=new Date((month?date.slice(0,7)+'-01':date)+'T00:00:00Z');
+   if(!month)start.setUTCDate(start.getUTCDate()-6);
+   const days=[];
+   for(let i=0;i<(month?31:7);i++){
+    const d=start.toISOString().slice(0,10);
+    if(month&&d.slice(0,7)!==date.slice(0,7))break;
+    days.push(d);start.setUTCDate(start.getUTCDate()+1);
+   }
+   const notes=sharedRecords.filter(x=>!x.voided&&days.includes(x.date)).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
+   const volumes=days.map(d=>notes.filter(x=>x.date===d&&x.category==='Food & drink').reduce((n,x)=>n+Number(x.fluid||0),0));
+   output.replaceChildren();
+   function line(text,tag='p'){
+    const el=document.createElement(tag);el.textContent=text;output.append(el);return el;
+   }
+   line('GP summary · fictional pilot only','h2');
+   line(uk(days[0])+' to '+uk(days.at(-1))+' · Shared records only. Earlier logbook excluded. UK times. For testing only.');
+   if(notes.some(n=>n.multiple))line('Multiple revisions. Check the original history.');
+   line('Recorded fluids','h3');
+   const recorded=volumes.filter(Boolean);
+   if(recorded.length)line(recorded.reduce((a,b)=>a+b,0)+' ml recorded across '+recorded.length+' of '+days.length+' days.');
+   line(days.map((d,i)=>uk(d)+' · '+(volumes[i]?volumes[i]+' ml':'No volume recorded')).join('\n'));
+   line('Scheduled medication','h3');
+   const doses=schedules.filter(x=>days.includes(x.date)).sort((a,b)=>(a.date+a.due).localeCompare(b.date+b.due));
+   if(!doses.length)line('No scheduled doses recorded.');
+   for(const x of doses){
+    const o=corrections.find(c=>c.target===x.id)||outcomes.get(x.id);
+    const review=o&&reviews.get(reviewKey(x.id,o));
+    line(uk(x.date)+' '+x.due+' · '+x.name+' · '+(changes.get(x.id)||x).dose+' · '+
+     (discontinued.has(x.id)?'Discontinued':o?o.status+' at '+o.actual+(o.target?' (updated)':'')+' '+o.notes:'No outcome recorded')+
+     (review?' · Review resolved — '+review.reason:''));
+   }
+   line('Medication given when needed','h3');
+   const zone={timeZone:'Europe/London'};
+   const events=asNeeded.events.filter(e=>days.includes(e.createdAt.toDate().toLocaleDateString('en-CA',zone))).sort((a,b)=>a.createdAt.toMillis()-b.createdAt.toMillis());
+   if(!events.length)line('No administrations recorded.');
+   for(const event of events){
+    const p=asNeeded.prescriptions.find(p=>p.id===event.prescription);
+    line(event.createdAt.toDate().toLocaleString('en-GB',zone)+' · '+(p?p.name+' · '+p.dose:'Prescription unavailable')+' · '+event.reason);
+   }
+   line('Health, wellbeing and sleep','h3');
+   const health=notes.filter(n=>['Health & wellbeing','Sleep'].includes(n.category));
+   if(!health.length)line('No wellbeing or sleep notes recorded.');
+   for(const n of health)line(uk(n.date)+' '+n.time+' · '+n.category+' · '+n.notes);
+   line('Print or save as PDF','button').onclick=()=>window.print();
+  };
+ }
+ function linksFor(box,items,section){
+  const key=JSON.stringify(items);
+  if(box.dataset.links===key&&box.childElementCount===items.length&&(!box.textContent===!items.length))return;
+  box.dataset.links=key;
+  box.replaceChildren(...items.map(({id,date,title,action})=>{
+   const button=document.createElement('button'),hint=document.createElement('span');
+   button.className='reviewLink';
+   button.type='button';
+   hint.textContent=action+' ›';
+   button.append(title,hint);
+   button.onclick=()=>{
+    if(!live())return;
+    if(date&&selected!==date){
+     const field=$('marDate');
+     if(!field)return;
+     field.value=date;
+     field.dispatchEvent(new Event('change'));
+     if(selected!==date)return;
+    }
+    const row=Array.from(section.querySelectorAll('article[data-record]')).find(el=>el.dataset.record===id);
+    if(!row)return;
+    section.closest('details').open=true;
+    const notes=row.querySelector('.delayNote');
+    if(notes)notes.open=true;
+    row.tabIndex=-1;
+    row.focus({preventScroll:true});
+    row.scrollIntoView({block:'start'});
+   };
+   return button;
+  }));
+ }
  function dashboard(){
   const put=(id,value)=>{const node=$(id);if(node&&node.textContent!==value)node.textContent=value;};
   const unavailable=errors.length||!ready.every(Boolean);
@@ -644,21 +780,16 @@ function openMar(user,role,live,homeDate,register){
   put('medTotal',day.length?day.filter(x=>status(x)==='Given').length+' of '+day.length+' given':'None scheduled');
   put('medNext',date===current&&next?'Next due '+next.due:day.filter(x=>!status(x)).length+' pending');
   const warnings=[];
-  const shownDates=new Set([date,current,selected]);
-  for(const d of shownDates){
-   const rows=active.filter(x=>x.date===d);
-   const late=rows.filter(x=>!status(x)&&(d<current||d===current&&x.due<time)).length;
-   const delayed=rows.filter(x=>status(x)==='Delayed').length;
-   const missed=rows.filter(x=>['Refused','Omitted'].includes(status(x))).length;
-   const details=[late&&late+' overdue',delayed&&delayed+' delayed — follow up',missed&&missed+' refused or omitted'].filter(Boolean);
-   if(details.length)warnings.push(uk(d)+' · '+details.join(' · '));
+  for(const x of active){
+   const o=latest.get(x.id)||outcomes.get(x.id);
+   let action;
+   if(!o&&(x.date<current||x.date===current&&x.due<time))action='Check what happened. Do not assume the dose was missed.';
+   else if(o?.status==='Delayed')action=['Administrator','Care Manager'].includes(role)?'Read delay notes and follow up.':'Read delay notes and contact the supervisor.';
+   else if(['Refused','Omitted'].includes(o?.status)&&!reviews.has(reviewKey(x.id,o)))action=admin?'Review the outcome and record the resolution.':'Check the outcome with the administrator.';
+   else continue;
+   warnings.push({id:x.id,date:x.date,title:x.name+' · '+uk(x.date)+' '+x.due+' · '+(o?.status||'overdue'),action});
   }
-  const earlier=active.filter(x=>x.date<current&&!shownDates.has(x.date)&&(!status(x)||status(x)==='Delayed'));
-  if(earlier.length){
-   const latest=earlier.map(x=>x.date).sort().at(-1);
-   warnings.push(earlier.length+(earlier.length===1?' earlier dose needs review · latest ':' earlier doses need review · latest ')+uk(latest));
-  }
-  put('dashAlerts',warnings.join(' / '));
+  linksFor($('dashAlerts'),warnings,panel);
  }
  register(dashboard);
  let updateDue=()=>{};
@@ -667,6 +798,7 @@ function openMar(user,role,live,homeDate,register){
  document.addEventListener('visibilitychange',tick);
  function draw(){
   if(!live())return;
+  $('gpOutput')?.replaceChildren();
   dashboard();
   const jump=$('jumpMar');
   if(jump)jump.disabled=!ready.every(Boolean);
@@ -699,7 +831,7 @@ function openMar(user,role,live,homeDate,register){
   summary.id='doseSummary';
   summary.innerHTML='<p><b>Scheduled:</b> '+daily.length+' · <b>Given:</b> '+given+' · <b>Pending:</b> '+pending+' · <b>Delayed:</b> '+delayed+' · <b>Other outcomes:</b> '+(daily.length-given-pending-delayed-stopped)+' · <b>Discontinued:</b> '+stopped+'</p>'+'<p role="status" hidden></p>';
   $('marRows').before(summary);
-  $('marRows').innerHTML=schedules.filter(x=>x.date===selected).sort((a,b)=>a.due.localeCompare(b.due)).map(x=>{const change=changes.get(x.id);x=currentDose(x);const cancellation=discontinued.get(x.id),original=outcomes.get(x.id),history=corrections.filter(c=>c.target===x.id),o=history[0]||original;return '<article><b>'+E(x.name)+' · '+E(x.dose)+' · '+E(x.due)+'</b>'+(x.instructions?'<aside>Instructions: '+E(x.instructions)+'</aside>':'')+'<p '+(!o&&!cancellation?'data-due="'+E(x.due)+'" ':'')+'class="outcome '+(cancellation?'':o?.status==='Given'?'given':o?.status==='Delayed'?'delayed':overdue(x)||['Refused','Omitted'].includes(o?.status)?'attention':'')+'">'+E(cancellation?'Discontinued':o?.status||(overdue(x)?'OVERDUE — review required':'Pending'))+(o?' · '+E(o.actual)+' · '+E(authorName(o.actor))+(o.status==='Delayed'?' · Follow-up needed':' · '+E(o.notes)):'')+'</p>'+(o?.status==='Delayed'?'<details class="delayNote"><summary>Delay notes</summary><p>'+E(o.notes)+'</p></details>':'')+(!o&&!cancellation&&writable?'<button data-dose="'+E(x.id)+'">Record outcome</button>':'')+(o&&['Administrator','Care Manager'].includes(role)?'<button data-correct="'+E(x.id)+'">'+(o.status==='Delayed'?'Follow up delayed dose':'Correct outcome')+'</button>':'')+(cancellation?'<p>Discontinued: '+E(cancellation.reason)+' · '+E(authorName(cancellation.actor))+'</p>':(!o&&user.uid===ownerUid?'<button data-stop="'+E(x.id)+'">Discontinue dose</button> <button data-group="'+E(x.id)+'">Discontinue matching future doses</button>'+(' <button data-change="'+E(x.id)+'">Change dose / instructions</button> <button data-bulk-change="'+E(x.id)+'">Amend matching future doses</button>'):''))+(change?'<p>Changed from '+E(schedules.find(s=>s.id===x.id).dose)+' · '+E(change.reason)+' · '+E(authorName(change.actor))+'</p><button data-amend-history="'+E(x.id)+'">View amendment history</button>':'')+(original?'<details><summary>Outcome history</summary>'+[original,...history.slice().reverse()].map(c=>'<p>'+E(c.status)+' · '+E(c.actual)+' · '+E(authorName(c.actor))+' · '+E(c.createdAt?.toDate().toLocaleString('en-GB')||'')+' · '+E(c.notes)+' '+E(c.reason||'')+'</p>').join('')+'</details>':'')+'</article>';}).join('')||'<p>No shared doses scheduled.</p>';
+  $('marRows').innerHTML=schedules.filter(x=>x.date===selected).sort((a,b)=>a.due.localeCompare(b.due)).map(x=>{const change=changes.get(x.id);x=currentDose(x);const cancellation=discontinued.get(x.id),original=outcomes.get(x.id),history=corrections.filter(c=>c.target===x.id),o=history[0]||original;return '<article data-record="'+E(x.id)+'"><b>'+E(x.name)+' · '+E(x.dose)+' · '+E(x.due)+'</b>'+(x.instructions?'<aside>Instructions: '+E(x.instructions)+'</aside>':'')+'<p '+(!o&&!cancellation?'data-due="'+E(x.due)+'" ':'')+'class="outcome '+(cancellation?'':o?.status==='Given'?'given':o?.status==='Delayed'?'delayed':overdue(x)||['Refused','Omitted'].includes(o?.status)?'attention':'')+'">'+E(cancellation?'Discontinued':o?.status||(overdue(x)?'OVERDUE — review required':'Pending'))+(o?' · '+E(o.actual)+' · '+E(authorName(o.actor))+(o.status==='Delayed'?' · Follow-up needed':' · '+E(o.notes)):'')+'</p>'+(o?.status==='Delayed'?'<details class="delayNote"><summary>Delay notes</summary><p>'+E(o.notes)+'</p></details>':'')+(!o&&!cancellation&&writable?'<button data-dose="'+E(x.id)+'">Record outcome</button>':'')+(o&&['Administrator','Care Manager'].includes(role)?'<button data-correct="'+E(x.id)+'">'+(o.status==='Delayed'?'Follow up delayed dose':'Correct outcome')+'</button>':'')+(cancellation?'<p>Discontinued: '+E(cancellation.reason)+' · '+E(authorName(cancellation.actor))+'</p>':(!o&&user.uid===ownerUid?'<button data-stop="'+E(x.id)+'">Discontinue dose</button> <button data-group="'+E(x.id)+'">Discontinue matching future doses</button>'+(' <button data-change="'+E(x.id)+'">Change dose / instructions</button> <button data-bulk-change="'+E(x.id)+'">Amend matching future doses</button>'):''))+(change?'<p>Changed from '+E(schedules.find(s=>s.id===x.id).dose)+' · '+E(change.reason)+' · '+E(authorName(change.actor))+'</p><button data-amend-history="'+E(x.id)+'">View amendment history</button>':'')+(original?'<details><summary>Outcome history</summary>'+[original,...history.slice().reverse()].map(c=>'<p>'+E(c.status)+' · '+E(c.actual)+' · '+E(authorName(c.actor))+' · '+E(c.createdAt?.toDate().toLocaleString('en-GB')||'')+' · '+E(c.notes)+' '+E(c.reason||'')+'</p>').join('')+'</details>':'')+'</article>';}).join('')||'<p>No shared doses scheduled.</p>';
   const pendingRows=[...$('marRows').querySelectorAll('.outcome[data-due]')];
   updateDue=()=>{
    const date=today(),time=now();
@@ -717,6 +849,33 @@ function openMar(user,role,live,homeDate,register){
    if(warning.textContent!==message)warning.textContent=message;
   };
   updateDue();
+  for(const row of panel.querySelectorAll('article[data-record]')){
+   const id=row.dataset.record,o=corrections.find(c=>c.target===id)||outcomes.get(id);
+   const history=Array.from(reviews.values()).filter(r=>r.target===id);
+   for(const review of history){
+    const note=document.createElement('p');
+    note.textContent='Review resolved · '+review.status+' · '+authorName(review.actor)+' · '+review.createdAt.toDate().toLocaleString('en-GB')+' — '+review.reason;
+    row.querySelector('details:last-of-type')?.append(note);
+   }
+   if(!['Refused','Omitted'].includes(o?.status))continue;
+   const key=reviewKey(id,o);
+   if(reviews.has(key)){row.append(' Review resolved. See outcome history.');continue;}
+   if(!admin)continue;
+   if(!reviewsReady){row.append(' Resolution records unavailable.');continue;}
+   const button=document.createElement('button');
+   button.textContent='Mark resolved';
+   button.onclick=async()=>{
+    if(!live()||saving||!reviewsReady||!navigator.onLine||idleExpired)return;
+    const reason=prompt('How was this '+o.status.toLowerCase()+' dose followed up? The outcome will stay unchanged.')?.trim();
+    if(!reason)return;
+    if(reason.length>1000){alert('Use up to 1000 characters.');return;}
+    if(!confirm('Clear this warning for everyone and keep the review in outcome history?'))return;
+    button.disabled=true;
+    try{await setDoc(doc(db,'marReviews',key),{target:id,version:o.target?o.id:'original',status:o.status,actor:user.uid,createdAt:serverTimestamp(),reason});}
+    catch{if(live()){button.disabled=false;alert('Review could not be saved. Check the record again.');}}
+   };
+   row.append(button);
+  }
   panel.querySelectorAll('[data-group]').forEach(b=>b.onclick=async()=>{
    if(!live()||!ready.every(Boolean)||!navigator.onLine||idleExpired||saving)return;
    const x=schedules.find(s=>s.id===b.dataset.group);if(!x)return;
@@ -794,6 +953,12 @@ function openMar(user,role,live,homeDate,register){
   if(user.uid===ownerUid){const form=document.createElement('form');form.innerHTML='<h3>Add fictional scheduled dose</h3><label>Medication<input name=name required maxlength=200></label><label>Dose<input name=dose required maxlength=200></label><label>Special administration instructions<textarea name=instructions maxlength=2000></textarea></label><label>Due time<input name=due type=time required></label><label>Repeat daily for (days)<input name=days type=number min=1 max=28 step=1 value=1 required></label><button>Add scheduled doses</button>';panel.append(form);form.onsubmit=async e=>{e.preventDefault();if(!live()||!ready.every(Boolean)||!navigator.onLine||idleExpired||saving)return;const v=Object.fromEntries(new FormData(form));const days=Number(v.days);if(!v.name.trim()||!v.dose.trim()||!Number.isInteger(days)||days<1||days>28)return;const dates=Array.from({length:days},(_,i)=>{const d=new Date(selected+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+i);return d.toISOString().slice(0,10);});if(schedules.some(x=>dates.includes(x.date)&&x.due===v.due&&x.name.trim().toLowerCase()===v.name.trim().toLowerCase())){alert('A matching medication and time already exists. Review the schedule before adding more doses.');return;}if(!confirm('Add '+days+' fictional scheduled dose(s), from '+dates[0]+' to '+dates[dates.length-1]+'?'))return;saving=true;try{const keys=await Promise.all(dates.map(async date=>{const bytes=new TextEncoder().encode(JSON.stringify([v.name.trim().toLowerCase(),date,v.due]));const hash=await crypto.subtle.digest('SHA-256',bytes);return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');}));const refs=keys.map(key=>doc(db,'marSchedules','scheduled-'+key));await runTransaction(db,async tx=>{const existing=await Promise.all(refs.map(p=>tx.get(p)));if(existing.some(s=>s.exists()))throw Error('Matching schedule already saved. Refresh and review existing doses.');for(let i=0;i<dates.length;i++)tx.set(refs[i],{name:v.name.trim(),dose:v.dose.trim(),date:dates[i],due:v.due,instructions:v.instructions.trim()});});}catch(err){if(live())alert('Schedule not saved: '+err.message);}finally{saving=false;if(live())draw();}};}
  }
  const stop=['marSchedules','marOutcomes','marCorrections','marDiscontinuations','marChanges'].map((name,i)=>onSnapshot(collection(db,name),{includeMetadataChanges:true},snap=>{if(!live())return;ready[i]=!snap.metadata.fromCache;const rows=ready[i]?snap.docs.filter(d=>!d.metadata.hasPendingWrites).map(d=>({...d.data(),id:d.id})):[];if(i===0)schedules=rows;else if(i===1)outcomes=new Map(rows.map(x=>[x.id,x]));else if(i===3)discontinued=new Map(rows.map(x=>[x.id,x]));else if(i===4)changes=new Map(rows.map(x=>[x.id,x]));else corrections=rows.sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0)||(b.createdAt?.nanoseconds||0)-(a.createdAt?.nanoseconds||0)||b.id.localeCompare(a.id));draw();},error=>{if(live()){errors.push(error.code);ready[i]=false;draw();}}));
+ stop.push(onSnapshot(collection(db,'marReviews'),{includeMetadataChanges:true},snap=>{
+  if(!live())return;
+  reviewsReady=!snap.metadata.fromCache;
+  reviews=new Map(reviewsReady?snap.docs.filter(d=>!d.metadata.hasPendingWrites).map(d=>[d.id,d.data()]):[]);
+  draw();
+ },()=>{if(live()){reviewsReady=false;reviews.clear();draw();}}));
  return ()=>{clearInterval(clock);document.removeEventListener('visibilitychange',tick);stop.forEach(fn=>fn());stopPrn();};
 }
 

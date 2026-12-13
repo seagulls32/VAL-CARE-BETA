@@ -126,6 +126,29 @@ service cloud.firestore {
     }
 
     // Append-only MAR corrections; never replace the original outcome.
+    // One immutable review per outcome version. Later corrections need a fresh review.
+    match /marReviews/{id} {
+      function matchesOutcome(r) {
+        return (r.version == 'original'
+          && get(/databases/$(database)/documents/marOutcomes/$(r.target)).data.status == r.status)
+          || (r.version.matches('[A-Za-z0-9]{20}')
+          && get(/databases/$(database)/documents/marCorrections/$(r.version)).data.target == r.target
+          && get(/databases/$(database)/documents/marCorrections/$(r.version)).data.status == r.status);
+      }
+      allow read: if owner() || activeMember();
+      allow create: if (owner() || (activeMember() && role() == 'Administrator'))
+        && request.resource.data.keys().hasOnly(['target','version','actor','createdAt','status','reason'])
+        && request.resource.data.actor == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.target.matches('([A-Za-z0-9]{20}|scheduled-[a-f0-9]{64})')
+        && id == request.resource.data.target + '_' + request.resource.data.version
+        && request.resource.data.status in ['Refused','Omitted']
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() <= 1000
+        && request.resource.data.reason.matches('.*[^ ]+.*')
+        && matchesOutcome(request.resource.data);
+    }
+
     match /marCorrections/{id} {
       allow read: if owner() || activeMember();
       allow create: if supervisor()
