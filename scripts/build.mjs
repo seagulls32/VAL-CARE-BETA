@@ -14,3 +14,9 @@ for (const name of ['firebase-app.js', 'firebase-auth.js', 'firebase-firestore.j
   await writeFile('hosting/' + name, source.replaceAll(sdkPrefix, './'));
 }
 await writeFile('hosting/index.html', html.replaceAll(sdkPrefix, './'));
+await copyFile('manifest.webmanifest', 'hosting/manifest.webmanifest');
+await mkdir('hosting/icons', {recursive:true});
+for (const size of [48,180,192,512]) {
+  const path = 'icons/val-' + size + '.png';
+  await copyFile(path, 'hosting/' + path);
+}
