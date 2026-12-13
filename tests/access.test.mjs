@@ -467,6 +467,10 @@ test('four role browser access to fictional shared care records',async()=>{
     if(role==='Care Manager'){
      const messages=[];
      page.on('dialog',async dialog=>{messages.push(dialog.message());await dialog.accept();});
+     await revisedRow.locator('.delayNote summary').click();
+     await revisedRow.locator('.delayNote p').waitFor();
+     await revisedRow.locator('.delayNote summary').click();
+     assert.ok(await revisedRow.locator('.delayNote p').isHidden());
      await revisedRow.locator('[data-correct]').click();
      const form=page.locator('#marCorrection');
      assert.match(await form.locator('h3').innerText(),/Fictional revised dose · 2030-01-02 at 08:30/);
@@ -474,6 +478,18 @@ test('four role browser access to fictional shared care records',async()=>{
      await form.locator('select').selectOption('Given');
      await form.locator('[name=actual]').fill('08:45');
      await form.locator('[name=notes]').fill('Fictional follow-up');
+     await page.locator('#hideReview').click();
+     assert.ok(await form.isHidden());
+     assert.match(await revisedRow.innerText(),/Delayed.*Follow-up needed/);
+     assert.equal(messages.length,0);
+     assert.equal((await getDocs(collection(dbFor(owner),'marCorrections'))).docs.filter(d=>d.data().target===revised.id).length,0);
+     const summary=page.locator('#marReview summary');
+     assert.match(await summary.innerText(),/Unsaved changes/);
+     await summary.click();
+     assert.equal(await form.locator('[name=notes]').inputValue(),'Fictional follow-up');
+     await summary.click();
+     await revisedRow.locator('[data-correct]').click();
+     assert.equal(await form.locator('select').inputValue(),'Given');
      await form.locator('[name=reason]').fill('   ');
      await form.locator('button').click();
      assert.match(messages[0],/reason for the correction/);
