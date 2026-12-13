@@ -513,13 +513,12 @@ test('four role browser access to fictional shared care records',async()=>{
      await prn.locator('.lastAdministration').getByText(/Fictional improvement/).waitFor();
      assert.match(await prn.locator('details').last().textContent(),/Fictional improvement/);
      assert.match(await page.locator('#shiftNotes').textContent(),/Fictional night handover <b>review<.b>/);
-     const originalDate=await page.locator('#sharedDate').inputValue();
      await page.locator('#sharedDate').fill(fixture.date);
      assert.doesNotMatch(await page.locator('#shiftNotes').textContent(),/Fictional night handover/);
      await page.locator('#jumpMar').click();
      assert.equal(await page.locator('#marDate').inputValue(),fixture.date);
-     await page.locator('#sharedDate').fill(originalDate);
-  await page.locator('#quick').getByText('Notes').click();
+     assert.equal(await page.locator('#sharedDate').inputValue(),fixture.date);
+     await page.locator('#quick').getByText('Notes').click();
     }else {await page.locator('#sharedDate').fill(fixture.date);await page.locator('#jumpMar').click();}
     const rows=page.locator('#marRows');
     await rows.getByText('Instructions: Test <b>label</b>',{exact:true}).waitFor();
@@ -975,4 +974,66 @@ test('PRN corrections preserve old limits and lock after first administration',a
  const {name:n,revisions,...prior}=(await getDoc(ref)).data();
  await assertSucceeds(prnRecord('carer',id));
  await assertFails(setDoc(ref,{...revision,revisions:[snapshot,prior]}));
+});
+
+test('owner schedules two daily times for exactly seven shared dates',async()=>{
+ const {chromium}=await import('playwright-core');
+ const email='schedule-owner@example.test',password='fictional-owner-test';
+ const result=await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/projects/demo-val-care-beta/accounts',{
+  method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer owner'},
+  body:JSON.stringify({localId:owner,email,password})});
+ assert.ok(result.ok,await result.text());
+ const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
+ try{
+  const page=await browser.newPage({viewport:{width:360,height:800}});
+  page.setDefaultTimeout(8000);
+  await page.goto('http://127.0.0.1:5000/?emulator');
+  await page.locator('#loginform input[name=email]').fill(email);
+  await page.locator('#loginform input[name=password]').fill(password);
+  await page.locator('#loginform button').click();
+  const home=page.locator('#sharedDate'),med=page.locator('#marDate');
+  await home.waitFor();
+  const today=await home.inputValue();
+  await home.fill('2035-12-13');
+  await page.locator('#jumpMar').click();
+  assert.equal(await med.inputValue(),'2035-12-13');
+  await page.locator('#sharedMar .dateNotice').getByText(/Future date/).waitFor();
+  const form=page.locator('#scheduleForm');
+  const messages=[];
+  page.on('dialog',d=>{messages.push(d.message());return d.accept();});
+  await form.locator('[name=name]').fill('Fictional double');
+  await form.locator('[name=dose]').fill('Test unit');
+  await form.locator('[name=days]').fill('7');
+  await form.locator('[name=due]').first().fill('09:00');
+  await page.locator('#addTime').click();
+  const second=form.locator('[name=due]').last();
+  await second.fill('09:00');
+  await form.getByText('Add scheduled doses').click();
+  assert.match(messages.at(-1),/different/);
+  await second.fill('18:43');
+  await form.getByText('Add scheduled doses').click();
+  const rows=page.locator('#marRows article').filter({hasText:'Fictional double'});
+  await rows.nth(1).waitFor();
+  assert.match(messages.at(-1),/14 fictional doses/);
+  assert.ok(await rows.first().locator('[data-dose]').isVisible());
+  assert.ok(await rows.first().locator('[data-stop]').isHidden());
+  await rows.first().getByText('Manage medication').click();
+  assert.ok(await rows.first().locator('[data-stop]').isVisible());
+  for(let day=13;day<=21;day++){
+   const date='2035-12-'+day;
+   await (day%2?med:home).fill(date);
+   assert.equal(await med.inputValue(),date);
+   assert.equal(await home.inputValue(),date);
+   assert.equal(await page.locator('#sharedEdit [name=date]').inputValue(),date);
+   assert.equal(await rows.count(),day<=19?2:0);
+  }
+  await page.locator('#quick').getByText('Write').click();
+  await page.locator('#sharedEdit [name=notes]').fill('Keep my draft');
+  await page.locator('#marToday').click();
+  assert.match(await page.locator('#noteDayNotice').textContent(),/21.12.2035/);
+  assert.equal(await page.locator('#sharedEdit [name=notes]').inputValue(),'Keep my draft');
+  assert.equal(await home.inputValue(),today);
+  assert.equal(await med.inputValue(),today);
+  assert.equal(await page.locator('#sharedMar .dateNotice').textContent(),'');
+ }finally{await browser.close();}
 });

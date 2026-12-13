@@ -22,10 +22,11 @@ test('calendar dates remain consecutive across UK clock change',()=>{
 
 const duplicateSource=html.match(/if\((schedules\.some\(x=>dates\.includes\(x\.date\).*?)\)\)\{alert\('A matching medication/);
 assert.ok(duplicateSource,'Duplicate schedule check must exist');
-const duplicate=new Function('schedules','dates','v','return '+duplicateSource[1]+')');
+const duplicate=new Function('schedules','dates','v','const times=v.times||[v.due];return '+duplicateSource[1]+')');
 test('overlapping recurring medication detects matching name and time',()=>{
  const existing=[{name:' Fictional A ',date:'2026-12-21',due:'09:00'}];
  const period=dates('2026-12-20',3);
+ assert.equal(duplicate(existing,period,{name:'Fictional A',times:['08:00','09:00']}),true);
  assert.equal(duplicate(existing,period,{name:'fictional a',due:'09:00'}),true);
  assert.equal(duplicate(existing,period,{name:'Fictional A',due:'10:00'}),false);
  assert.equal(duplicate(existing,period,{name:'Fictional B',due:'09:00'}),false);
