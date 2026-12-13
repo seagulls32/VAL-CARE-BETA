@@ -145,7 +145,7 @@ test('administrator session warns at nine minutes and expires at ten', async () 
   });
   const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined});
   try {
-    const page=await browser.newPage();
+    const context=await browser.newContext();const page=await context.newPage();
     page.setDefaultTimeout(15000);
     await page.clock.install();
     await page.goto('http://127.0.0.1:5000/?emulator');
@@ -153,6 +153,12 @@ test('administrator session warns at nine minutes and expires at ten', async () 
     await page.locator('#loginform input[name=password]').fill(password);
     await page.locator('#loginform button').click();
     await page.locator('#sharedEdit').waitFor();
+    const other=await page.context().newPage();
+    await other.goto('http://127.0.0.1:5000/?emulator');
+    await other.getByText('Sign in to access the fictional beta.',{exact:true}).waitFor();
+    await page.bringToFront();
+    await page.locator('#sharedEdit').waitFor();
+    await other.close();
     await page.locator('#quick').getByText('Write').click();
     await page.locator('#sharedEdit textarea[name=notes]').click();
     await page.clock.fastForward(9*60*1000+1000);
@@ -160,6 +166,13 @@ test('administrator session warns at nine minutes and expires at ten', async () 
     await page.clock.fastForward(60*1000);
     await page.locator('#loginform').waitFor();
     await page.locator('#shared').waitFor({state:'hidden'});
+    await page.getByText('Signed out after inactivity. Please sign in again.').waitFor();
+    await page.locator('#loginform input[name=email]').fill(email);
+    page.once('dialog',d=>d.accept());
+    await page.locator('#forgot').click();
+    await page.getByText(/check your inbox and spam folder/).waitFor();
+    const codes=await fetch('http://127.0.0.1:9099/emulator/v1/projects/demo-val-care-beta/oobCodes');
+    assert.ok((await codes.json()).oobCodes.some(c=>c.email===email&&c.requestType==='PASSWORD_RESET'));
   } finally { await browser.close(); }
 });
 

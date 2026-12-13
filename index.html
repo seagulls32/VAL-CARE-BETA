@@ -30,7 +30,10 @@ html{scroll-padding-top:64px}
 #sharedList summary{cursor:pointer;padding:8px 0}
 #careChoices button{background:#edf6f6;color:#234653;margin:2px;min-height:44px}
 #careChoices{margin-bottom:10px}
-</style><header><h2>Val's Care Record</h2>Beta 0.13 · Development candidate</header><aside>Fictional data only. Shared care pilot; not approved for actual care.</aside><main><section id="login"><form id="loginform"><h2>Account sign-in</h2><input name="email" type="email" placeholder="Email" required><input name="password" type="password" placeholder="Password" required><button>Sign in</button></form></section><aside id="connectionWarning" role="alert" hidden>Offline — connection lost. Saving is unavailable until the connection returns.</aside><p id="status" role="status"></p><button id="logout" hidden>Sign out</button></main><main id="shared" hidden></main><div id="app" hidden><nav id="nav"></nav><main id="view"></main></div><script type="module">
+</style><header><h2>Val's Care Record</h2>Beta 0.14 · Development candidate</header><aside>Fictional data only. Shared care pilot; not approved for actual care.</aside><main><section id="login"><form id="loginform"><h2>Account sign-in</h2><input name="email" type="email" autocomplete="username" autocapitalize="none" placeholder="Email" required><input name="password" type="password" autocomplete="current-password" placeholder="Password" required><button>Sign in</button></form>
+<button type="button" id="forgot" style="margin-top:10px;background:white;color:#234653">Forgot password?</button>
+<p id="resetMessage" role="status"></p>
+<small>Keep this tab open. If you switch apps, return to this tab to continue.</small></section><aside id="connectionWarning" role="alert" hidden>Offline — connection lost. Saving is unavailable until the connection returns.</aside><p id="status" role="status"></p><button id="logout" hidden>Sign out</button></main><main id="shared" hidden></main><div id="app" hidden><nav id="nav"></nav><main id="view"></main></div><script type="module">
 import {createSignOut} from './sign-out.mjs';
 import {initializeApp,deleteApp} from 'https://www.gstatic.com/firebasejs/13.5.0/firebase-app.js';
 import {getAuth,signInWithCustomToken,signInWithEmailAndPassword,onAuthStateChanged,signOut,setPersistence,browserSessionPersistence,inMemoryPersistence,createUserWithEmailAndPassword,sendPasswordResetEmail,connectAuthEmulator} from 'https://www.gstatic.com/firebasejs/13.5.0/firebase-auth.js';
@@ -613,7 +616,32 @@ try {
   await setPersistence(auth, inMemoryPersistence);
 }
 
+let timedOut=false;
+$('forgot').onclick=async()=>{
+ const field=$('loginform').elements.email;
+ const message=$('resetMessage');
+ const button=$('forgot');
+ if(auth.currentUser||button.disabled)return;
+ if(!field.reportValidity()){
+  message.textContent='Enter your full Val Care email address above, including any +tag.';
+  return;
+ }
+ const email=field.value.trim();
+ if(!confirm('Send a Val Care password reset link to '+email+'?'))return;
+ button.disabled=true;
+ message.textContent='Requesting a reset link…';
+ const sent='If this account exists, check your inbox and spam folder. Open the link to set your password, then return here.';
+ try{
+  await sendPasswordResetEmail(auth,email);
+  message.textContent=sent;
+ }catch(error){
+  message.textContent=error.code==='auth/user-not-found'?sent:
+   error.code==='auth/too-many-requests'?'Too many requests. Wait before trying again.':
+   'Could not request a reset link. Check your connection and try again.';
+ }finally{button.disabled=false;}
+};
 $('loginform').onsubmit = async event => {
+  $('resetMessage').textContent='';
   event.preventDefault();
   const form = event.target;
   const button = form.querySelector('button');
@@ -654,6 +682,7 @@ function checkIdle(){
   if(!idleRole||idleExpired)return;
   const remaining=idleDeadline-Date.now();
   if(remaining<=0){
+    timedOut=true;
     lockAndSignOut();
     return;
   }
@@ -719,7 +748,8 @@ onAuthStateChanged(auth, async user => {
   $('login').hidden = !!user;
   $('logout').hidden = !user;
   if (!user) {
-    status('Sign in to access the fictional beta.');
+    status(timedOut?'Signed out after inactivity. Please sign in again.':'Sign in to access the fictional beta.');
+    timedOut=false;
     return;
   }
 
