@@ -133,6 +133,7 @@ test('trusted browser exchanges password login for a device session and revokes 
   await page.locator('#loginform button').click();
   await page.getByText('Signed in as Carer. Separate from legacy records and MAR.',{exact:true}).waitFor()
     .catch(async()=>assert.fail(JSON.stringify([actions,await page.locator('#status').textContent()])));
+  await page.locator('#quick').getByText('Write').click();
   await page.locator('#sharedEdit textarea[name=notes]').click();
   await page.locator('#logout').click();
   await page.locator('#loginform button').waitFor();

@@ -2,7 +2,7 @@
 #shiftNotes summary{font-weight:700;cursor:pointer;padding:6px}
 #shiftNotes p{white-space:pre-wrap}
 #shiftNotes h4{margin-bottom:4px;color:#235962}
-#marRows article,#sharedList article,#sharedMar+section article{overflow-wrap:anywhere}
+#marRows article,#sharedList article,#sharedPrn article{overflow-wrap:anywhere}
 #sharedSummary button,#sharedMar button{min-height:44px;max-width:100%;margin:4px 0}
 #sharedSummary .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 #sharedSummary .metric{overflow-wrap:anywhere}
@@ -22,7 +22,7 @@ html{scroll-padding-top:64px}
 #savedNote:not(:empty){background:#e1f6ea;color:#145133;padding:10px;border-radius:6px}
 #sharedSummary .metric{display:block}#sharedSummary .grid button{background:#e5f2f3;color:#234653;text-align:left;padding:8px}
 #sharedEdit label[hidden]{display:none}
-#sharedMar,#sharedMar+section{padding:10px 0;margin:0}
+#sharedMar,#sharedPrn{padding:10px 0;margin:0}
 @media(max-width:500px){header{padding:10px 14px}header h2{margin:0;font-size:20px}body>aside{padding:8px 14px}main{padding:8px}#shared h2{font-size:19px;margin-bottom:6px}#shared p{margin:8px 0}}
 #sharedList article{padding:9px;margin:6px 0}
 #sharedList .preview{margin:4px 0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
@@ -35,10 +35,29 @@ html{scroll-padding-top:64px}
 #marReview[open] .reopen,#marReview:not([open]) .minimise{display:none}
 #marReview>button{background:white;color:#234653;margin:8px 0}
 .delayNote p{white-space:pre-wrap}
-</style><header><h2>Val's Care Record</h2>Beta 0.14 · Development candidate</header><aside>Fictional data only. Shared care pilot; not approved for actual care.</aside><main><section id="login"><form id="loginform"><h2>Account sign-in</h2><input name="email" type="email" autocomplete="username" autocapitalize="none" placeholder="Email" required><input name="password" type="password" autocomplete="current-password" placeholder="Password" required><button>Sign in</button></form>
+#shared .fold,#shiftNotes,#adminFold{margin:8px 0;border:1px solid #cadbde;border-radius:10px;overflow-wrap:anywhere}
+.fold>summary,#shiftNotes>summary,#adminFold>summary{cursor:pointer;padding:14px 10px;font-weight:650;color:#204958}
+.fold[open]>summary,#adminFold[open]>summary{background:#edf6f6}
+.fold>section,.fold>div{margin:0;padding:10px}
+#sharedSummary .grid{gap:8px}
+#sharedSummary .grid button{border:0;min-height:86px;margin:0;font-weight:600}
+#sharedSummary #jumpDrink{background:#dff1fb;color:#094e73}
+#sharedSummary #jumpMar{background:#d9f3e9;color:#095042}
+#sharedSummary .metric{font-size:clamp(18px,5.8vw,25px);margin-top:4px}
+#sharedSummary small{display:block;margin-top:4px}
+#dashAlerts:not(:empty),#prnAlert:not(:empty),#flagAlert:not(:empty){background:#fff0d5;border-left:4px solid #9a5100;color:#6b3800;padding:10px;margin:8px 0;font-weight:650}
+#dashAlerts:not(:empty){background:#fff0ee;color:#8c2631;border-color:#ae3949}
+#foldTools{display:flex;gap:8px;margin:8px 0}
+#foldTools button,#sharedSummary #jumpList,#sharedSummary #addShift{flex:1;background:white;color:#234653;padding:8px;min-height:44px}
+#shiftNotes{padding:0 8px}
+#adminFold{max-width:850px;margin:auto;background:white}
+#shared .fold .metric{font-size:16px}
+#sharedSummary label{display:flex;align-items:center;gap:10px}
+#sharedDate{flex:1;width:auto;margin:0}
+</style><header><h2>Val's Care Record</h2>Beta 0.15 · Development candidate</header><aside>Fictional data only. Shared care pilot; not approved for actual care.</aside><main><section id="login"><form id="loginform"><h2>Account sign-in</h2><input name="email" type="email" autocomplete="username" autocapitalize="none" placeholder="Email" required><input name="password" type="password" autocomplete="current-password" placeholder="Password" required><button>Sign in</button></form>
 <button type="button" id="forgot" style="margin-top:10px;background:white;color:#234653">Forgot password?</button>
 <p id="resetMessage" role="status"></p>
-<small>Keep this tab open. If you switch apps, return to this tab to continue.</small></section><aside id="connectionWarning" role="alert" hidden>Offline — connection lost. Saving is unavailable until the connection returns.</aside><p id="status" role="status"></p><button id="logout" hidden>Sign out</button></main><main id="shared" hidden></main><div id="app" hidden><nav id="nav"></nav><main id="view"></main></div><script type="module">
+<small>Keep this tab open. If you switch apps, return to this tab to continue.</small></section><aside id="connectionWarning" role="alert" hidden>Offline — connection lost. Saving is unavailable until the connection returns.</aside><p id="status" role="status"></p><button id="logout" hidden>Sign out</button></main><main id="shared" hidden></main><div id="app" hidden><details id="adminFold"><summary>Administration and earlier records</summary><nav id="nav"></nav><main id="view"></main></details></div><script type="module">
 import {createSignOut} from './sign-out.mjs';
 import {initializeApp,deleteApp} from 'https://www.gstatic.com/firebasejs/13.5.0/firebase-app.js';
 import {getAuth,signInWithCustomToken,signInWithEmailAndPassword,onAuthStateChanged,signOut,setPersistence,browserSessionPersistence,inMemoryPersistence,createUserWithEmailAndPassword,sendPasswordResetEmail,connectAuthEmulator} from 'https://www.gstatic.com/firebasejs/13.5.0/firebase-auth.js';
@@ -177,20 +196,52 @@ async function createAccount(e){e.preventDefault();if(!navigator.onLine||idleExp
 
 const categories=['Personal care','Food & drink','Toileting','Health & wellbeing','Mobility','Sleep','Activities & visits','Concerns & handover'];
 let stopShared=()=>{}, stopNames=()=>{}, stopMar=()=>{}, sharedEpoch=0;
-function closeShared(){$("quick")?.remove();stopMar();stopMar=()=>{};stopCount();stopCount=()=>{};activeCount=null;stopNames();stopNames=()=>{};names.clear();sharedAudit=[];sharedRecords=[];if(data&&['Audit','Overview','Care records'].includes(tab))render();sharedEpoch++;stopShared();stopShared=()=>{};$('shared').hidden=true;$('shared').replaceChildren();}
-function openShared(user,role){closeShared();const epoch=sharedEpoch, panel=$('shared'), writable=role!=='Family', supervisor=['Administrator','Care Manager'].includes(role);panel.hidden=false;panel.innerHTML=`<section><h2>Shared care records — fictional pilot</h2><p>Signed in as ${E(role)}. Separate from legacy records and MAR.</p><p id=sharedStatus>Waiting for server…</p><div id=sharedSummary></div><div id=savedNote role=status></div><div id=sharedForm></div><div id=sharedList></div><section id=sharedMar></section></section>`;const live=()=>epoch===sharedEpoch&&auth.currentUser?.uid===user.uid;let entries=[],serverReady=false,sharedDay=today();
-stopMar=openMar(user,role,live);
+let openFolds=new Set();
+function closeShared(){
+ if(!$('shared').hidden){
+  openFolds=new Set([...$('shared').querySelectorAll('.fold[open],#shiftNotes[open]')].map(el=>el.id));
+  if($('adminFold').open)openFolds.add('adminFold');
+ }
+$("quick")?.remove();stopMar();stopMar=()=>{};stopCount();stopCount=()=>{};activeCount=null;stopNames();stopNames=()=>{};names.clear();sharedAudit=[];sharedRecords=[];if(data&&['Audit','Overview','Care records'].includes(tab))render();sharedEpoch++;stopShared();stopShared=()=>{};$('shared').hidden=true;$('shared').replaceChildren();}
+function openShared(user,role){closeShared();const epoch=sharedEpoch, panel=$('shared'), writable=role!=='Family', supervisor=['Administrator','Care Manager'].includes(role);panel.hidden=false;panel.innerHTML=`<section><h2>Care dashboard</h2><p>Signed in as ${E(role)}. Separate from legacy records and MAR.</p><p id=sharedStatus>Waiting for server…</p><div id=sharedSummary></div>
+<div id=prnAlert role=status></div>
+<div id=foldTools><button id=expandAll>Expand all</button><button id=collapseAll>Collapse all</button></div><div id=savedNote role=status></div><div id=sharedForm></div><div id=sharedList></div><section id=sharedMar></section></section>`;const live=()=>epoch===sharedEpoch&&auth.currentUser?.uid===user.uid;let entries=[],serverReady=false,sharedDay=today();
+let refreshDashboard=()=>{};
+stopMar=openMar(user,role,live,()=>sharedDay,fn=>{refreshDashboard=fn;});
 const quick=document.createElement('nav');
 quick.id='quick';
 quick.setAttribute('aria-label','Jump to section');
 panel.before(quick);
 $('sharedMar').nextElementSibling.id='sharedPrn';
+function fold(id,label){
+ const el=$(id),box=document.createElement('details');
+ box.id=id+'Fold';
+ box.className='fold';
+ box.open=openFolds.has(box.id);
+ box.innerHTML='<summary>'+label+'</summary>';
+ el.before(box);
+ box.append(el);
+}
+fold('sharedMar','Scheduled medication · MAR <span id="marDay"></span>');
+fold('sharedPrn','As needed · PRN <span id="prnCount"></span>');
+if(writable)fold('sharedForm','Write a care note');
+fold('sharedList','Care notes <span id="listCount"></span>');
+$('adminFold').open=user.uid===ownerUid&&openFolds.has('adminFold');
+function allSections(open){
+ for(const section of panel.querySelectorAll('.fold,#shiftNotes'))section.open=open;
+ if(user.uid===ownerUid)$('adminFold').open=open;
+}
+$('expandAll').onclick=()=>allSections(true);
+$('collapseAll').onclick=()=>allSections(false);
 function jump(id){
  if(!live())return;
  const el=$(id);
  if(!el)return;
+ if(id==='app')$('adminFold').open=true;
+ const fold=el.closest('.fold');
+ if(fold)fold.open=true;
  if(id==='sharedForm'&&$('sharedEdit'))showEditor(true);
- el.scrollIntoView({block:'start'});
+ (fold||el).scrollIntoView({block:'start'});
 }
 function showEditor(open){
  $('sharedEdit').hidden=!open;
@@ -201,7 +252,7 @@ if(user.uid===ownerUid)links.push(['app','Admin']);
 for(const [id,title] of links){
  const button=document.createElement('button');
  button.textContent=title;
- button.onclick=()=>jump(id);
+ button.onclick=()=>id==='sharedMar'&&$('jumpMar')&&!$('jumpMar').disabled?$('jumpMar').click():jump(id);
  quick.append(button);
 }
 
@@ -247,8 +298,8 @@ function form(kind='entry',target=null){if(!writable||!live()||!serverReady||!na
  $('sharedEdit').oninput=e=>e.currentTarget.dataset.edited='true';$('sharedCancel').onclick=()=>form();$('sharedEdit').onsubmit=async e=>{e.preventDefault();if(!live()||!serverReady||!navigator.onLine)return;const f=e.target,v=Object.fromEntries(new FormData(f));if(!v.notes.trim()){alert('Enter notes before saving.');return;}
 if(kind!=='entry'&&!v.reason.trim()){alert('Enter a reason for this change.');return;}
 if(v.category!=='Food & drink'&&Number(v.fluid)>0){alert('Choose Food & drink to record fluids, or clear the fluid amount.');return;}
-if(f.querySelector('[type=submit]').disabled)return;const b=f.querySelector('[type=submit]');b.disabled=true;try{await addDoc(collection(db,'sharedCare'),{kind,target:target?.id||'',actor:user.uid,createdAt:serverTimestamp(),date:v.date,time:v.time,category:v.category,notes:v.notes.trim(),reason:v.reason?.trim()||'',fluid:v.category==='Food & drink'?Number(v.fluid):0});if(live()){ if(f.isConnected){sharedDay=v.date;noteFilter='';noteLimit=8;form();drawEntries();showEditor(false);$('savedNote').textContent='Saved · '+uk(v.date)+' at '+v.time;jump('savedNote');}$('sharedStatus').textContent='Saved to server';}}catch(err){if(live())$('sharedStatus').textContent='Save failed: '+err.code;}finally{b.disabled=false;}};}
-stopShared=onSnapshot(collection(db,'sharedCare'),{includeMetadataChanges:true},snap=>{if(!live())return;serverReady=!snap.metadata.fromCache;if(!serverReady){sharedAudit=[];sharedRecords=[];if(data&&['Audit','Overview','Care records'].includes(tab))render();$('sharedSummary').replaceChildren();$('sharedList').replaceChildren();$('savedNote').textContent='';$('sharedForm').replaceChildren();$('sharedStatus').textContent='Waiting for server confirmation';return;}entries=snap.docs.filter(d=>!d.metadata.hasPendingWrites).map(d=>({...d.data(),id:d.id})).sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0)||(b.createdAt?.nanoseconds||0)-(a.createdAt?.nanoseconds||0)||b.id.localeCompare(a.id));drawEntries();},err=>{if(live()){serverReady=false;sharedAudit=[];sharedRecords=[];if(data&&['Audit','Overview','Care records'].includes(tab))render();$('savedNote').textContent='';$('sharedForm').replaceChildren();$('sharedSummary').replaceChildren();$('sharedList').replaceChildren();$('sharedStatus').textContent='Access unavailable: '+err.code;}});
+if(f.querySelector('[type=submit]').disabled)return;const b=f.querySelector('[type=submit]');b.disabled=true;try{await addDoc(collection(db,'sharedCare'),{kind,target:target?.id||'',actor:user.uid,createdAt:serverTimestamp(),date:v.date,time:v.time,category:v.category,notes:v.notes.trim(),reason:v.reason?.trim()||'',fluid:v.category==='Food & drink'?Number(v.fluid):0});if(live()){ if(f.isConnected){sharedDay=v.date;noteFilter='';noteLimit=8;form();drawEntries();showEditor(false);$('sharedFormFold').open=false;$('sharedListFold').open=true;$('savedNote').textContent='Saved · '+uk(v.date)+' at '+v.time;jump('savedNote');}$('sharedStatus').textContent='Saved to server';}}catch(err){if(live())$('sharedStatus').textContent='Save failed: '+err.code;}finally{b.disabled=false;}};}
+stopShared=onSnapshot(collection(db,'sharedCare'),{includeMetadataChanges:true},snap=>{if(!live())return;serverReady=!snap.metadata.fromCache;if(!serverReady){sharedAudit=[];sharedRecords=[];if(data&&['Audit','Overview','Care records'].includes(tab))render();$('sharedSummary').replaceChildren();$('listCount').textContent='';$('sharedList').replaceChildren();$('savedNote').textContent='';$('sharedForm').replaceChildren();$('sharedStatus').textContent='Waiting for server confirmation';return;}entries=snap.docs.filter(d=>!d.metadata.hasPendingWrites).map(d=>({...d.data(),id:d.id})).sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0)||(b.createdAt?.nanoseconds||0)-(a.createdAt?.nanoseconds||0)||b.id.localeCompare(a.id));drawEntries();},err=>{if(live()){serverReady=false;sharedAudit=[];sharedRecords=[];if(data&&['Audit','Overview','Care records'].includes(tab))render();$('savedNote').textContent='';$('sharedForm').replaceChildren();$('sharedSummary').replaceChildren();$('listCount').textContent='';$('sharedList').replaceChildren();$('sharedStatus').textContent='Access unavailable: '+err.code;}});
 function shiftNotes(daily){
  const recent=[...daily].sort((a,b)=>b.time.localeCompare(a.time));
  const block=(heading,items)=>'<h4>'+heading+'</h4>'+(items.map(x=>
@@ -259,15 +310,26 @@ function shiftNotes(daily){
  const drinks=recent.filter(x=>x.category==='Food & drink'&&Number(x.fluid)>0);
  const other=recent.filter(x=>!flagged.includes(x)&&!observations.includes(x));
  const warning=recent.some(x=>x.multiple)?'<p role="status">Multiple revisions. Check the audit history before relying on this summary.</p>':'';
- return '<details id="shiftNotes"'+($('shiftNotes')?.open?' open':'')+'><summary>Shift handover · '+E(uk(sharedDay))+' · '+flagged.length+' flagged</summary>'+
+ return '<details id="shiftNotes"'+(($('shiftNotes')?.open??openFolds.has('shiftNotes'))?' open':'')+'><summary>Shift handover · '+E(uk(sharedDay))+' · '+flagged.length+' flagged</summary>'+
   '<p>Latest notes first. Check scheduled and as-needed medicines separately.</p>'+warning+
   block('Concerns &amp; handover',flagged)+block('Health &amp; wellbeing',observations)+
   '<h4>Total drinks recorded</h4><p>'+drinks.reduce((n,x)=>n+Number(x.fluid),0)+' ml on this date</p><h4>Last recorded drink</h4><p>'+(drinks.length?E(drinks[0].fluid)+' ml at '+E(drinks[0].time):'No volume recorded.')+'</p>'+
   '<h4>Other care</h4>'+ (other.map(x=>'<p><b>'+E(x.time)+' · '+E(x.category)+'</b><br>'+E(x.notes)+(x.fluid?' · '+E(x.fluid)+' ml':'')+' · '+E(authorName(x.actor))+'</p>').join('')||'<p>No other entries recorded.</p>')+'</details>';
 }
-function drawEntries(){if(!live()||!serverReady)return;sharedRecords=entries.filter(x=>x.kind==='entry').map(x=>{const revisions=entries.filter(y=>y.target===x.id),latest=revisions[0]||x;return {...latest,originalActor:x.actor,voided:latest.kind==='void',multiple:revisions.length>1};});sharedAudit=entries.map(x=>({who:x.actor,actor:x.actor,action:sharedAction(x.kind),timestamp:x.createdAt?.toMillis()||0,when:x.createdAt?.toDate().toLocaleString('en-GB',{timeZone:'Europe/London'})||'',detail:JSON.stringify({after:x})}));if(data&&['Audit','Overview','Care records'].includes(tab))render();$('sharedStatus').textContent='Server connected';if(writable&&!$('sharedEdit'))form();const daily=sharedRecords.filter(x=>x.date===sharedDay&&!x.voided);$('sharedSummary').innerHTML=`<h3>Shared daily overview</h3><label>Record date<input id=sharedDate type=date value="${E(sharedDay)}"></label><div class=grid><button id=jumpDrink>Shared fluids<span class=metric>${daily.reduce((n,x)=>n+Number(x.fluid||0),0)} ml</span></button><button id=jumpList>Shared care entries<span class=metric>${daily.length}</span></button></div><small>Shared records only; legacy records and medication are not included.</small>${shiftNotes(daily)}
-<button type=button id=jumpMar>Review MAR for this date</button>
+function drawEntries(){if(!live()||!serverReady)return;sharedRecords=entries.filter(x=>x.kind==='entry').map(x=>{const revisions=entries.filter(y=>y.target===x.id),latest=revisions[0]||x;return {...latest,originalActor:x.actor,voided:latest.kind==='void',multiple:revisions.length>1};});sharedAudit=entries.map(x=>({who:x.actor,actor:x.actor,action:sharedAction(x.kind),timestamp:x.createdAt?.toMillis()||0,when:x.createdAt?.toDate().toLocaleString('en-GB',{timeZone:'Europe/London'})||'',detail:JSON.stringify({after:x})}));if(data&&['Audit','Overview','Care records'].includes(tab))render();$('sharedStatus').textContent='Server connected';if(writable&&!$('sharedEdit'))form();const daily=sharedRecords.filter(x=>x.date===sharedDay&&!x.voided);const drinks=daily.filter(x=>Number(x.fluid)>0).sort((a,b)=>b.time.localeCompare(a.time));
+const flags=daily.filter(x=>x.category==='Concerns & handover').length;
+$('listCount').textContent='· '+daily.length+' active';
+$('sharedSummary').innerHTML=`<label>Record date<input id=sharedDate type=date value="${E(sharedDay)}"></label>
+<div class=grid>
+<button id=jumpDrink>Fluids<span class=metric>${drinks.reduce((n,x)=>n+Number(x.fluid),0)} ml</span><small>${drinks.length?'Last drink '+E(drinks[0].time):'No drinks recorded'}</small></button>
+<button id=jumpMar>Medication<span class=metric id=medTotal>Checking…</span><small id=medNext>Scheduled doses</small></button>
+</div>
+<div id=dashAlerts role=status></div>
+<div id=flagAlert>${flags?flags+' flagged for handover':''}</div>
+<button id=jumpList>View ${daily.length} active care ${daily.length===1?'entry':'entries'}</button>
+${shiftNotes(daily)}
 ${writable?'<button type=button id=addShift>Add handover note</button>':''}`;
+refreshDashboard();
 $('jumpList').onclick=()=>filterNotes('');
  $('jumpDrink').onclick=()=>filterNotes('Drinks only');
  $('jumpMar').disabled=!$('marDate');
@@ -278,7 +340,7 @@ $('jumpMar').onclick=()=>{
 
   date.value=sharedDay;date.dispatchEvent(new Event('change'));
  }
- if($('marDate')?.value===sharedDay)$('sharedMar').scrollIntoView();
+ if($('marDate')?.value===sharedDay)jump('sharedMar');
 };
 if(writable)$('addShift').onclick=()=>{
  const f=$('sharedEdit');
@@ -286,6 +348,7 @@ if(writable)$('addShift').onclick=()=>{
  if(f.querySelector('[type=submit]').disabled)return;
  if((f.dataset.edited||f.elements.notes.value||f.elements.reason||Number(f.elements.fluid.value))&&!confirm('Discard the unfinished entry and start a handover note?'))return;
  form('entry',{category:'Concerns & handover',date:sharedDay});
+ jump('sharedForm');
  $('sharedEdit').elements.notes.focus();
 };
 $('sharedDate').onchange=e=>{if(e.target.value){sharedDay=e.target.value;noteLimit=8;noteFilter='';drawEntries();}};
@@ -336,7 +399,7 @@ function medicationUnavailable(panel,section,errors){
  alert.textContent=section+' — '+reason+' Recording is disabled.';
  panel.append(alert);
 }
-function openPrn(panel,user,role,live){
+function openPrn(panel,user,role,live,report=()=>{}){
  const errors=[];
  let rows=[[],[],[],[]],ready=[false,false,false,false],busy=false;
  const active=()=>live()&&!idleExpired&&navigator.onLine&&ready.every(Boolean)&&!busy;
@@ -412,10 +475,12 @@ function openPrn(panel,user,role,live){
  function draw(){
   if(!live())return;
   refresh=[];
+  report('',errors.length?'PRN records unavailable.':!ready.every(Boolean)?'Checking PRN records…':'');
   panel.innerHTML='<h3>PRN medication — fictional pilot only</h3><p>Fixed doses only. Check the prescription and all other medication records before administration. This pilot is not approved for real care.</p>';
   if(errors.length){medicationUnavailable(panel,'PRN',errors);return;}
   if(!ready.every(Boolean)){panel.append('Awaiting server confirmation');return;}
   const [prescriptions,guards,events,stops]=rows;
+  let activeCount=0,issues=0;
   for(const p of prescriptions){
    const g=guards.find(x=>x.id===p.id),stop=stops.find(x=>x.id===p.id);
    const recent=events.filter(e=>e.prescription===p.id).sort((a,b)=>b.createdAt.toMillis()-a.createdAt.toMillis());
@@ -424,6 +489,7 @@ function openPrn(panel,user,role,live){
    const next=g?new Date(Math.max(g.lastAt.toMillis()+p.intervalMinutes*60000,recent.length>=p.maxDoses?recent[p.maxDoses-1].createdAt.toMillis()+p.periodMinutes*60000:0)):null;
    const article=document.createElement('article');
    const issue=problem(p);
+   if(!stop){activeCount++;if(issue||!consistent)issues++;}
    article.innerHTML='<b>'+E(p.name)+' · '+E(p.dose)+'</b><p style="white-space:pre-line">'+E(p.instructions)+'</p><p>'+E(summary(p))+'</p><p>'+
     (stop?'Discontinued — '+E(stop.reason):issue?E(issue):!consistent?'Administration history incomplete. Refresh and review before recording.':next?'Last recorded (UK): '+E(london(g.lastAt))+'<br>Earliest time under pilot limits (UK): '+E(next.toLocaleString('en-GB',{timeZone:'Europe/London'})):'No administration recorded')+'</p>';
    const usable=!stop&&consistent&&!issue;
@@ -490,6 +556,7 @@ function openPrn(panel,user,role,live){
    }
    const history=document.createElement('details');history.innerHTML='<summary>Administration history</summary>'+recent.map(e=>'<p>'+E(london(e.createdAt))+' · '+E(authorName(e.actor))+' · '+E(e.reason)+'</p>').join('');article.append(history);panel.append(article);
   }
+  report('· '+activeCount+' active',issues?issues+' PRN prescriptions need review.':'');
   if(owner){
    const b=document.createElement('button');
    b.textContent='Add fictional PRN prescription';
@@ -502,16 +569,58 @@ function openPrn(panel,user,role,live){
  return ()=>{clearInterval(timer);stops.forEach(fn=>fn());panel.remove();};
 }
 
-function openMar(user,role,live){
+function openMar(user,role,live,homeDate,register){
  const errors=[];
- const panel=$('sharedMar');const prnPanel=document.createElement('section');panel.after(prnPanel);const stopPrn=openPrn(prnPanel,user,role,live);let schedules=[],outcomes=new Map(),corrections=[],discontinued=new Map(),changes=new Map(),ready=[false,false,false,false,false],selected=today(),saving=false;
+ const panel=$('sharedMar');const prnPanel=document.createElement('section');panel.after(prnPanel);const stopPrn=openPrn(prnPanel,user,role,live,(count,warning)=>{
+  if($('prnCount'))$('prnCount').textContent=count;
+  $('prnAlert').textContent=warning;
+ });let schedules=[],outcomes=new Map(),corrections=[],discontinued=new Map(),changes=new Map(),ready=[false,false,false,false,false],selected=today(),saving=false;
  const writable=role!=='Family';
+ function dashboard(){
+  const put=(id,value)=>{const node=$(id);if(node&&node.textContent!==value)node.textContent=value;};
+  const unavailable=errors.length||!ready.every(Boolean);
+  put('marDay',unavailable?'· unavailable':'· '+uk(selected));
+  if(!$('medTotal'))return;
+  if(unavailable){
+   put('medTotal',errors.length?'Unavailable':'Checking…');
+   put('medNext','');
+   put('dashAlerts',errors.length?'Scheduled medication records unavailable.':'Waiting for medication records.');
+   return;
+  }
+  const date=homeDate(),current=today(),time=now();
+  const active=schedules.filter(x=>!discontinued.has(x.id));
+  const latest=new Map();
+  for(const change of corrections)if(!latest.has(change.target))latest.set(change.target,change);
+  const status=x=>(latest.get(x.id)||outcomes.get(x.id))?.status;
+  const day=active.filter(x=>x.date===date);
+  const next=day.filter(x=>!status(x)&&x.due>=time).sort((a,b)=>a.due.localeCompare(b.due))[0];
+  put('medTotal',day.length?day.filter(x=>status(x)==='Given').length+' of '+day.length+' given':'None scheduled');
+  put('medNext',date===current&&next?'Next due '+next.due:day.filter(x=>!status(x)).length+' pending');
+  const warnings=[];
+  const shownDates=new Set([date,current,selected]);
+  for(const d of shownDates){
+   const rows=active.filter(x=>x.date===d);
+   const late=rows.filter(x=>!status(x)&&(d<current||d===current&&x.due<time)).length;
+   const delayed=rows.filter(x=>status(x)==='Delayed').length;
+   const missed=rows.filter(x=>['Refused','Omitted'].includes(status(x))).length;
+   const details=[late&&late+' overdue',delayed&&delayed+' delayed — follow up',missed&&missed+' refused or omitted'].filter(Boolean);
+   if(details.length)warnings.push(uk(d)+' · '+details.join(' · '));
+  }
+  const earlier=active.filter(x=>x.date<current&&!shownDates.has(x.date)&&(!status(x)||status(x)==='Delayed'));
+  if(earlier.length){
+   const latest=earlier.map(x=>x.date).sort().at(-1);
+   warnings.push(earlier.length+' earlier doses need review · latest '+uk(latest));
+  }
+  put('dashAlerts',warnings.join(' / '));
+ }
+ register(dashboard);
  let updateDue=()=>{};
- const tick=()=>{if(live()&&ready.every(Boolean)&&!errors.length)updateDue();};
+ const tick=()=>{if(live()){dashboard();if(ready.every(Boolean)&&!errors.length)updateDue();}};
  const clock=setInterval(tick,10000);
  document.addEventListener('visibilitychange',tick);
  function draw(){
   if(!live())return;
+  dashboard();
   const jump=$('jumpMar');
   if(jump)jump.disabled=!ready.every(Boolean);
   if(errors.length){panel.replaceChildren();medicationUnavailable(panel,'Shared MAR',errors);return;}
@@ -771,6 +880,7 @@ onAuthStateChanged(auth, async user => {
   const current = () => epoch === authEpoch && auth.currentUser?.uid === user?.uid;
   stopProfile();
   closeShared();
+  openFolds.clear();
   stopProfile = () => {};
   data = null;
   filters = {date:'', who:'', type:''};

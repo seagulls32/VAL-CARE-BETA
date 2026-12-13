@@ -44,8 +44,10 @@ test('medication access denial is distinct from waiting and does not hide workin
   await page.locator('#loginform input[name=email]').fill(email);
   await page.locator('#loginform input[name=password]').fill(password);
   await page.locator('#loginform button').click();
+  await page.locator('#dashAlerts').getByText(/unavailable/).waitFor();
+  await page.locator('#expandAll').click();
   await page.locator('#sharedEdit').waitFor();
-  for(const selector of ['#sharedMar','#sharedMar + section']){
+  for(const selector of ['#sharedMar','#sharedPrn']){
     const panel=page.locator(selector);
     await panel.getByText(/access denied/i).waitFor();
     assert.doesNotMatch(await panel.innerText(),/awaiting server/i);
