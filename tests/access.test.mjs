@@ -531,7 +531,9 @@ test('four role browser access to fictional shared care records',async()=>{
      await prn.locator('[name=effect]').fill('Fictional improvement');
      await prn.getByText('Save effect').click();
      await card.getByText(/Fictional improvement/).waitFor();
-     const saved=(await getDocs(collection(dbFor(owner),'prnEffects'))).docs[0];
+     const eventId=(await getDoc(doc(dbFor(owner),'prnGuards','rehearsal'))).data().event;
+     const saved=(await getDocs(collection(dbFor(owner),'prnEffects'))).docs.find(d=>d.data().event===eventId);
+     assert.ok(saved,'Expected an effect for the recorded rehearsal dose');
      const effect=saved.data();
      assert.equal(effect.actor,localId);
      assert.equal((await getDoc(doc(dbFor(owner),'prnEvents',effect.event))).data().prescription,'rehearsal');
