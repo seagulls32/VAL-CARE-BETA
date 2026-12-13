@@ -483,6 +483,19 @@ test('four role browser access to fictional shared care records',async()=>{
      page.on('dialog',accept);
      await prn.getByRole('button',{name:'Record dose given'}).click();
      await prn.getByText(/Last recorded .UK./).waitFor();
+     const card=prn.locator('.lastAdministration');
+     assert.match(await card.innerText(),/Recorded by.*Reason.*Fictional reason.*Awaiting follow-up/s);
+     await prn.getByRole('button',{name:'Record effect'}).click();
+     await prn.locator('[name=effect]').fill('Fictional improvement');
+     await prn.getByText('Save effect').click();
+     await card.getByText(/Fictional improvement/).waitFor();
+     const saved=(await getDocs(collection(dbFor(owner),'prnEffects'))).docs[0];
+     const effect=saved.data();
+     assert.equal(effect.actor,localId);
+     assert.equal((await getDoc(doc(dbFor(owner),'prnEvents',effect.event))).data().prescription,'rehearsal');
+     await assertFails(deleteDoc(saved.ref));
+     await assertFails(addDoc(collection(dbFor('family'),'prnEffects'),{...effect,actor:'family',createdAt:serverTimestamp()}));
+     await assertFails(addDoc(collection(dbFor(owner),'prnEffects'),{...effect,actor:owner,event:'zzzzzzzzzzzzzzzzzzzz',createdAt:serverTimestamp()}));
      page.off('dialog',accept);
      await page.locator('#addShift').click();
      const note=page.locator('#sharedEdit');
@@ -497,6 +510,8 @@ test('four role browser access to fictional shared care records',async()=>{
      assert.equal(await page.locator('#addShift').count(),0);
      assert.equal(await prn.locator('button').count(),0);
      assert.match(await prn.textContent(),/Fictional reason/);
+     await prn.locator('.lastAdministration').getByText(/Fictional improvement/).waitFor();
+     assert.match(await prn.locator('details').last().textContent(),/Fictional improvement/);
      assert.match(await page.locator('#shiftNotes').textContent(),/Fictional night handover <b>review<.b>/);
      const originalDate=await page.locator('#sharedDate').inputValue();
      await page.locator('#sharedDate').fill(fixture.date);

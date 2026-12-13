@@ -236,6 +236,19 @@ service cloud.firestore {
         && string(getAfter(/databases/$(database)/documents/prnGuards/$(id)).data.count) == sequence
         && getAfter(/databases/$(database)/documents/prnGuards/$(id)).data.event == request.resource.data.event;
     }
+    match /prnEffects/{id} {
+      allow read: if owner() || activeMember();
+      allow create: if writer()
+        && request.resource.data.keys().hasOnly(['event','actor','createdAt','note'])
+        && request.resource.data.actor == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.note is string
+        && request.resource.data.note.size() <= 2000
+        && request.resource.data.note.matches('(?s).*[^ \n\r\t].*')
+        && request.resource.data.event.matches('[A-Za-z0-9]{20}')
+        && exists(/databases/$(database)/documents/prnEvents/$(request.resource.data.event));
+    }
+
     match /prnEvents/{id} {
       allow read: if owner() || activeMember();
       allow create: if writer()

@@ -318,7 +318,7 @@ function filterNotes(category){
  drawEntries();
  jump('sharedList');
 }
-stopNames=onSnapshot(collection(db,'displayNames'),{includeMetadataChanges:true},snap=>{if(!live())return;names=new Map(snap.metadata.fromCache?[]:snap.docs.map(d=>[d.id,d.data().name]));if(serverReady)drawEntries();},()=>{});
+stopNames=onSnapshot(collection(db,'displayNames'),{includeMetadataChanges:true},snap=>{if(!live())return;names=new Map(snap.metadata.fromCache?[]:snap.docs.map(d=>[d.id,d.data().name]));panel.querySelectorAll('[data-recorder]').forEach(el=>el.textContent=authorName(el.dataset.recorder));if(serverReady)drawEntries();},()=>{});
 if(user.uid===ownerUid)getDocs(collection(db,'users')).then(async snap=>{for(const d of snap.docs){if(!live())return;const name=d.data().name;if(typeof name==='string'&&name.trim())await runTransaction(db,async tx=>{const p=doc(db,'displayNames',d.id),old=await tx.get(p);if(old.data()?.name!==name.trim())tx.set(p,{name:name.trim()});});}}).catch(()=>{});
 function form(kind='entry',target=null){if(!writable||!live()||!serverReady||!navigator.onLine)return;const x=target||{};$('sharedForm').innerHTML=`<button id=newNote hidden>Add a care note</button><form id=sharedEdit><h3>${({entry:"Add a care note",correction:"Correct a care note",void:"Mark a note as entered in error"})[kind]}</h3><label>Date<input name=date type=date required value="${E(x.date||today())}"></label><label>Time<input name=time type=time required value="${E(x.time||now())}"></label><label>Category<select name=category>${opt(categories,x.category||categories[0])}</select></label><label>Notes<textarea name=notes placeholder="What happened? What did you do?" maxlength=4000 required>${E(x.notes||'')}</textarea></label><label>Drink amount in ml (food and drink only)<input name=fluid type=number min=0 max=5000 step=1 value="${E(x.fluid||0)}"></label>${kind==='entry'?'':'<label>Reason<textarea name=reason required maxlength=1000></textarea></label>'}<button type=submit>Save ${E(kind)}</button> <button type=button id=sharedCancel>Cancel</button></form>`;
  const editor=$('sharedEdit');
@@ -500,6 +500,8 @@ function openPrn(panel,user,role,live,report=()=>{}){
  let rows=[[],[],[],[]],ready=[false,false,false,false],busy=false;
  const active=()=>live()&&!idleExpired&&navigator.onLine&&ready.every(Boolean)&&!busy;
  const owner=user.uid===ownerUid;
+ let effects=null;
+ const drafts=new Map();
  const receipt=document.createElement('p');
  receipt.setAttribute('role','alert');
  receipt.hidden=true;
@@ -621,6 +623,18 @@ function openPrn(panel,user,role,live,report=()=>{}){
    }
    article.innerHTML='<b>'+E(p.name)+' · '+E(p.dose)+'</b><p style="white-space:pre-line">'+E(p.instructions)+'</p><p>'+E(summary(p))+'</p><p>'+
     (stop?'Discontinued — '+E(stop.reason):issue?'Recording disabled. '+E(issue):!consistent?'Administration history incomplete. Refresh and review before recording.':next?'Last recorded (UK): '+E(london(g.lastAt))+'<br>Earliest time under pilot limits (UK): '+E(next.toLocaleString('en-GB',{timeZone:'Europe/London'})):'No administration recorded')+'</p>';
+   const latest=consistent&&g?recent.find(e=>e.id===g.event):null;
+   const observations=id=>effects?.filter(x=>x.event===id)||[];
+   const effectText=x=>E(x.note)+' · '+E(authorName(x.actor))+' · '+E(london(x.createdAt))+' UK';
+   if(latest){
+    const info=document.createElement('p');
+    const last=observations(latest.id)[0];
+    info.innerHTML=(stop||issue?'Last recorded (UK): '+E(london(latest.createdAt))+'<br>':'')+
+     '<b>Recorded by</b> '+'<span data-recorder="'+E(latest.actor)+'">'+E(authorName(latest.actor))+'</span>'+'<br><b>Reason</b> '+E(latest.reason)+
+     '<br><b>Effect</b> '+(!effects?'Follow-up records unavailable':last?effectText(last):'Awaiting follow-up');
+    info.className='lastAdministration';
+    article.append(info);
+   }
    const usable=!stop&&consistent&&!issue;
    const b=document.createElement('button');
    if(usable){
@@ -682,14 +696,40 @@ function openPrn(panel,user,role,live,report=()=>{}){
     article.append(edit);
    }
    if(owner&&!stop){const b=document.createElement('button');b.textContent='Discontinue prescription';b.disabled=!active();article.append(b);b.onclick=()=>{const reason=prompt('Reason for discontinuation:')?.trim();if(!reason||!confirm('Discontinue this prescription?'))return;save(()=>runTransaction(db,async tx=>{const s=doc(db,'prnStops',p.id);if((await tx.get(s)).exists())throw Error('Already discontinued');tx.set(s,{actor:user.uid,createdAt:serverTimestamp(),reason});}));};}
-   if(recent.length&&consistent&&!stop&&role!=='Family'){
-    const prompt=document.createElement('p');
-    prompt.textContent='Follow up the last dose. Did it help? Record the effect and any concerns in a care note.';
-    article.append(prompt);
+   if(latest&&effects&&role!=='Family'){
+    const event=latest.id;
+    const button=document.createElement('button');
+    button.textContent=observations(event).length?'Add follow-up':'Record effect';
+    button.disabled=!active();
+    const editor=document.createElement('form');
+    editor.hidden=!drafts.has(event);
+    editor.innerHTML='<label>What effect did you notice after the dose recorded at '+E(london(latest.createdAt))+' UK?<textarea name="effect" maxlength="2000" required></textarea></label><button>Save effect</button> <button type="reset">Cancel</button>';
+    const field=editor.elements.effect;
+    field.value=drafts.get(event)||'';
+    button.onclick=()=>{drafts.set(event,field.value);editor.hidden=false;field.focus();};
+    field.oninput=()=>drafts.set(event,field.value);
+    editor.onreset=()=>{drafts.delete(event);editor.hidden=true;};
+    editor.onsubmit=e=>{
+     e.preventDefault();
+     const note=field.value.trim();
+     if(!note){alert('Describe what you observed.');return;}
+     if(!active()||!effects){alert('Not saved. Check the connection.');return;}
+     save(async()=>{
+      await addDoc(collection(db,'prnEffects'),{event,actor:user.uid,createdAt:serverTimestamp(),note});
+      drafts.delete(event);
+     },'Effect saved for '+p.name+' · '+london(latest.createdAt)+' UK.');
+    };
+    editor.querySelector('button').disabled=busy;
+    field.disabled=busy;
+    article.append(button,editor);
    }
-   const history=document.createElement('details');history.innerHTML='<summary>Administration history</summary>'+recent.map(e=>'<p>'+E(london(e.createdAt))+' · '+E(authorName(e.actor))+' · '+E(e.reason)+'</p>').join('');article.append(history);panel.append(article);
+   const history=document.createElement('details');
+   history.innerHTML='<summary>Administration history</summary>'+recent.map(e=>
+    '<p>'+E(london(e.createdAt))+' · '+E(authorName(e.actor))+' · '+E(e.reason)+
+    observations(e.id).map(x=>'<br><b>Effect</b> '+effectText(x)).join('')+'</p>').join('');
+   article.append(history);panel.append(article);
   }
-  report('· '+activeCount+' active','',issues,{prescriptions,events});
+  report('· '+activeCount+' active','',issues,{prescriptions,events,effects});
   if(owner){
    const b=document.createElement('button');
    b.textContent='Add fictional prescription';
@@ -699,6 +739,12 @@ function openPrn(panel,user,role,live,report=()=>{}){
   }
  }
  const stops=['prnPrescriptions','prnGuards','prnEvents','prnStops'].map((name,i)=>onSnapshot(collection(db,name),{includeMetadataChanges:true},snap=>{if(!live())return;ready[i]=!snap.metadata.fromCache;rows[i]=ready[i]?snap.docs.filter(d=>!d.metadata.hasPendingWrites).map(d=>({...d.data(),id:d.id})):[];draw();},error=>{if(!live())return;errors.push(error.code);ready[i]=false;rows[i]=[];draw();}));
+ stops.push(onSnapshot(collection(db,'prnEffects'),{includeMetadataChanges:true},snap=>{
+  if(!live())return;
+  effects=snap.metadata.fromCache?null:snap.docs.filter(d=>!d.metadata.hasPendingWrites)
+   .map(d=>d.data()).sort((a,b)=>b.createdAt.toMillis()-a.createdAt.toMillis());
+  draw();
+ },()=>{if(live()){effects=null;draw();}}));
  return ()=>{clearInterval(timer);stops.forEach(fn=>fn());panel.remove();};
 }
 
@@ -761,6 +807,8 @@ function openMar(user,role,live,homeDate,register,careReady){
    for(const event of events){
     const p=asNeeded.prescriptions.find(p=>p.id===event.prescription);
     line(event.createdAt.toDate().toLocaleString('en-GB',zone)+' · '+(p?p.name+' · '+p.dose:'Prescription unavailable')+' · '+event.reason);
+    if(!asNeeded.effects)line('Follow-up records unavailable.');
+    else for(const x of asNeeded.effects.filter(x=>x.event===event.id))line('Effect recorded '+x.createdAt.toDate().toLocaleString('en-GB',zone)+' · '+x.note);
    }
    line('Health, wellbeing and sleep','h3');
    const health=notes.filter(n=>['Health & wellbeing','Sleep'].includes(n.category));
