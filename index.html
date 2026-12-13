@@ -101,13 +101,31 @@ article[data-record]:focus{outline:3px solid #22756d;outline-offset:2px}
 #shared #marCorrection input[type=radio]{width:20px;height:20px;margin:0 8px 0 0;vertical-align:middle}
 #shared [data-reason][hidden],#shared #finalChoice[hidden]{display:none!important}
 #marCorrection fieldset{min-width:0;margin:12px 0}
+#gpOutput dl{display:grid;grid-template-columns:1fr auto;gap:1px;background:#d9e6e8}
+#gpOutput :is(dt,dd){background:#f2f7f8;padding:7px;margin:0}
+#gpOutput dd{font-weight:bold;text-align:right}
+#gpOutput small{display:block;margin:8px 0}
+#gpOutput .reportAlert{border-left:4px solid #ad5900;padding-left:10px}
+#gpOutput .reportToggle{width:100%;margin:4px 0;text-align:left;background:#edf5f6;color:#204958}
+.reportToggle::before{content:'▸ '}
+.reportToggle[aria-expanded=true]::before{content:'▾ '}
+@media screen{
+ .reportToggle[aria-expanded=false]+.reportDetail,.reportDetail h3{display:none}
+}
 #gpOutput{overflow-wrap:anywhere;white-space:pre-line}
 @media print{
  body:has(#gp[open] #gpOutput h2)>:not(#shared),body:has(#gp[open] #gpOutput h2) #shared>section>:not(#gp),#gp>:not(#gpOutput),#gp button{display:none!important}
  #gp,#gpOutput,#shared,#shared>section{padding:0;border:none;background:white;color:black;max-width:none}
- #gpOutput h3{break-after:avoid}
+ #gpOutput button+small{display:none}
+ #gpFluids{columns:2;column-gap:18pt}
+ #gpFluids h3{column-span:all}
+ #gpOutput #gpFluids p{margin:2pt 0;font-size:10pt}
+ #gpOutput{font-size:11pt;line-height:1.35}
+ #gpOutput :is(h2,h3){break-after:avoid;margin:12pt 0 4pt}
+ #gpOutput :is(p,dl){break-inside:avoid;margin:5pt 0}
+ #gpOutput :is(dt,dd){padding:2pt 4pt;border-bottom:1px solid #ccc}
 }
-</style><header><h2>Val's Care Record</h2>Beta 0.19 · Development candidate</header><aside>Fictional data only. Shared care pilot; not approved for actual care.</aside><main><section id="login"><form id="loginform"><h2>Account sign-in</h2><input name="email" type="email" autocomplete="username" autocapitalize="none" placeholder="Email" required><input name="password" type="password" autocomplete="current-password" placeholder="Password" required><button>Sign in</button></form>
+</style><header><h2>Val's Care Record</h2>Beta 0.20 · Development candidate</header><aside>Fictional data only. Shared care pilot; not approved for actual care.</aside><main><section id="login"><form id="loginform"><h2>Account sign-in</h2><input name="email" type="email" autocomplete="username" autocapitalize="none" placeholder="Email" required><input name="password" type="password" autocomplete="current-password" placeholder="Password" required><button>Sign in</button></form>
 <button type="button" id="forgot" style="margin-top:10px;background:white;color:#234653">Forgot password?</button>
 <p id="resetMessage" role="status"></p>
 <small>Keep this tab open. If you switch apps, return to this tab to continue.</small></section><aside id="connectionWarning" role="alert" hidden>Offline — connection lost. Saving is unavailable until the connection returns.</aside><p id="status" role="status"></p><button id="logout" hidden>Sign out</button></main><main id="shared" hidden></main><div id="app" hidden><details id="adminFold"><summary>Administration</summary><nav id="nav"></nav><main id="view"></main></details></div><script type="module">
@@ -831,42 +849,121 @@ function openMar(user,role,live,homeDate,register,careReady,useDay){
    }
    const notes=sharedRecords.filter(x=>!x.voided&&days.includes(x.date)).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
    const volumes=days.map(d=>notes.filter(x=>x.date===d&&x.category==='Food & drink').reduce((n,x)=>n+Number(x.fluid||0),0));
-   output.replaceChildren();
-   function line(text,tag='p'){
-    const el=document.createElement(tag);el.textContent=text;output.append(el);return el;
-   }
-   line('GP summary · fictional pilot only','h2');
-   line(uk(days[0])+' to '+uk(days.at(-1))+' · Shared records only. Earlier logbook excluded. UK times. For testing only.');
-   if(notes.some(n=>n.multiple))line('Multiple revisions. Check the original history.');
-   line('Recorded fluids','h3');
-   const recorded=volumes.filter(Boolean);
-   if(recorded.length)line(recorded.reduce((a,b)=>a+b,0)+' ml recorded across '+recorded.length+' of '+days.length+' days.');
-   line(days.map((d,i)=>uk(d)+' · '+(volumes[i]?volumes[i]+' ml':'No volume recorded')).join('\n'));
-   line('Scheduled medication','h3');
-   const doses=schedules.filter(x=>days.includes(x.date)).sort((a,b)=>(a.date+a.due).localeCompare(b.date+b.due));
-   if(!doses.length)line('No scheduled doses recorded.');
-   for(const x of doses){
-    const o=corrections.find(c=>c.target===x.id)||outcomes.get(x.id);
-    const review=o&&reviews.get(reviewKey(x.id,o));
-    line(uk(x.date)+' '+x.due+' · '+x.name+' · '+(changes.get(x.id)||x).dose+' · '+
-     (discontinued.has(x.id)?'Discontinued':o?o.status+' at '+o.actual+(o.target?' (updated)':'')+' '+o.notes:'No outcome recorded')+
-     (review?' · Review resolved — '+review.reason:''));
-   }
-   line('Medication given when needed','h3');
    const zone={timeZone:'Europe/London'};
+   const stamp=t=>t.toDate().toLocaleString('en-GB',zone);
+   const current=today(),clock=now();
+   const elapsed=days.filter(d=>d<=current);
+   const recorded=volumes.filter((v,i)=>days[i]<=current&&v>0);
+   const total=recorded.reduce((sum,v)=>sum+v,0);
+   const doses=schedules.filter(x=>days.includes(x.date)).sort((a,b)=>(a.date+a.due).localeCompare(b.date+b.due));
    const events=asNeeded.events.filter(e=>days.includes(e.createdAt.toDate().toLocaleDateString('en-CA',zone))).sort((a,b)=>a.createdAt.toMillis()-b.createdAt.toMillis());
+   const effects=id=>asNeeded.effects?.filter(x=>x.event===id)||[];
+   const counts=new Map(),alerts=[],records=[];
+   let delays=0;
+   for(const x of doses){
+    const history=[outcomes.get(x.id),...corrections.filter(c=>c.target===x.id).reverse()].filter(Boolean);
+    const last=history.at(-1);
+    const stopped=discontinued.get(x.id);
+    const overdue=x.date<current||(x.date===current&&x.due<clock);
+    const status=stopped?'Discontinued':last?.status||(overdue?'Overdue':'Pending');
+    counts.set(status,(counts.get(status)||0)+1);
+    const title=uk(x.date)+' '+x.due+' · '+x.name+' · '+(changes.get(x.id)||x).dose;
+    const review=last&&reviews.get(reviewKey(x.id,last));
+    if(history.some(o=>o.status==='Delayed'))delays++;
+    if(['Delayed','Overdue'].includes(status)||(['Omitted','Refused'].includes(status)&&!review)){
+     alerts.push(title+' · '+(status==='Overdue'?'Overdue, outcome unknown':status+(reviewsReady?'':' · Check review status')));
+    }
+    const lines=[title];
+    if(stopped)lines.push('Discontinued — '+stopped.reason);
+    else if(!last)lines.push(overdue?'No outcome recorded · overdue':'Pending · not yet overdue');
+    for(const [i,o] of history.entries()){
+     lines.push((i?'Updated · ':'')+o.status+' at '+o.actual+(o.notes?' — '+o.notes:''));
+     if(o.reason)lines.push('Follow-up — '+o.reason);
+     const resolved=reviews.get(reviewKey(x.id,o));
+     if(resolved)lines.push('Review resolved — '+resolved.reason);
+    }
+    records.push(lines.join('\n'));
+   }
+   const flags=notes.filter(n=>n.category==='Concerns & handover');
+   const health=notes.filter(n=>['Health & wellbeing','Sleep','Mobility','Food & drink','Toileting'].includes(n.category));
+   const noteText=n=>uk(n.date)+' '+n.time+' · '+n.category+' · '+n.notes+(n.fluid?' · '+n.fluid+' ml':'');
+   output.replaceChildren();
+   function line(text,tag='p',parent=output){
+    const el=document.createElement(tag);el.textContent=text;parent.append(el);return el;
+   }
+   function metrics(items){
+    const dl=line('','dl');
+    for(const [label,value] of items){line(label,'dt',dl);line(value,'dd',dl);}
+   }
+   function section(id,label,items){
+    if(!items.length)return;
+    const button=line(label,'button');
+    button.className='reportToggle';
+    button.setAttribute('aria-controls',id);
+    button.setAttribute('aria-expanded','false');
+    const box=line('','div');
+    box.id=id;box.className='reportDetail';
+    line(label,'h3',box);
+    for(const item of items)line(item,'p',box);
+    button.onclick=()=>button.setAttribute('aria-expanded',String(button.getAttribute('aria-expanded')!=='true'));
+   }
+   line((month?'Monthly':'Weekly')+' GP summary','h2');
+   line(uk(days[0])+' to '+uk(days.at(-1))+' · UK times','strong');
+   line('Fictional pilot only · Shared records only. Earlier logbook excluded. Prepared '+uk(current)+' at '+clock+'.','small');
+   if(notes.some(n=>n.multiple))line('Multiple revisions. Check the original history.');
+   if(days.length!==elapsed.length)line('Future dates are excluded from fluid coverage. Future schedules are included.');
+   line('For review','h3');
+   if(!reviewsReady)line('Review records unavailable. Check the status of refusals and omissions.');
+   if(!asNeeded.effects)line('Medicine effect records unavailable.');
+   if(!alerts.length&&!flags.length)line('No scheduled dose alerts or flagged handover notes in this period.');
+   for(const alert of alerts)line(alert).className='reportAlert';
+   for(const n of flags)line(noteText(n)).className='reportAlert';
+   line('Recorded fluids','h3');
+   metrics([['Total recorded',recorded.length?total.toLocaleString('en-GB')+' ml':'No volume recorded'],
+    ['Days with a volume',recorded.length+' of '+elapsed.length],
+    ['Average on recorded days',recorded.length?Math.round(total/recorded.length).toLocaleString('en-GB')+' ml':'Unavailable'],
+    ['Days without a volume',elapsed.length-recorded.length]]);
+   line('Missing entries do not mean zero intake. Recorded days may be incomplete.','small');
+   line('Scheduled medicines','h3');
+   const count=k=>counts.get(k)||0;
+   metrics([['Given',count('Given')],['Refused',count('Refused')],['Omitted',count('Omitted')],
+    ['Still delayed',count('Delayed')],['Overdue without outcome',count('Overdue')],['Pending',count('Pending')],
+    ['Not required',count('Not required')],['Discontinued',count('Discontinued')]].filter(([,v],i)=>i<5||v));
+   if(delays)line('Doses with a recorded delay · '+delays+'. Counts above use the latest outcome.');
+   line('Medicines given when needed','h3');
    if(!events.length)line('No administrations recorded.');
+   const eventDetails=[];
    for(const event of events){
     const p=asNeeded.prescriptions.find(p=>p.id===event.prescription);
-    line(event.createdAt.toDate().toLocaleString('en-GB',zone)+' · '+(p?p.name+' · '+p.dose:'Prescription unavailable')+' · '+event.reason);
-    if(!asNeeded.effects)line('Follow-up records unavailable.');
-    else for(const x of asNeeded.effects.filter(x=>x.event===event.id))line('Effect recorded '+x.createdAt.toDate().toLocaleString('en-GB',zone)+' · '+x.note);
+    const parts=p?.dose.split(' · ')||[];
+    const dose=parts.length===2&&parts[0].trim().toLowerCase()===parts[1].trim().toLowerCase()?parts[0]:p?.dose;
+    const title=stamp(event.createdAt)+' · '+(p?p.name+' · '+dose:'Prescription unavailable');
+    const observations=effects(event.id);
+    const effectText=x=>'Effect recorded '+stamp(x.createdAt)+' — '+x.note;
+    line(title+'\nReason — '+event.reason+'\n'+(observations.length?effectText(observations[0]):asNeeded.effects?'No effect recorded':'Effect history unavailable'));
+    if(observations.length>1)eventDetails.push([title,...observations.map(effectText)].join('\n'));
    }
    line('Health, wellbeing and sleep','h3');
-   const health=notes.filter(n=>['Health & wellbeing','Sleep'].includes(n.category));
-   if(!health.length)line('No wellbeing or sleep notes recorded.');
-   for(const n of health)line(uk(n.date)+' '+n.time+' · '+n.category+' · '+n.notes);
+   const observations=health.filter(n=>['Health & wellbeing','Sleep'].includes(n.category));
+   if(!observations.length)line('No wellbeing or sleep notes recorded.');
+   for(const n of observations)line(noteText(n));
    line('Print or save as PDF','button').onclick=()=>window.print();
+   line('Printing includes all sections below.','small');
+   const dailyTotals=[];
+   for(let i=0;i<days.length;i++){
+    const first=i;
+    if(!volumes[i])while(i+1<days.length&&!volumes[i+1]&&(days[i+1]>current)===(days[first]>current))i++;
+    const range=uk(days[first])+(i>first?' to '+uk(days[i]):'');
+    dailyTotals.push(range+' · '+(days[i]>current?'Future date':volumes[i]?volumes[i]+' ml':'No volume recorded'));
+   }
+   section('gpFluids','Daily fluid totals',dailyTotals);
+   section('gpDoses','Scheduled doses and follow-ups',records);
+   section('gpEffects','Full effect history',eventDetails);
+   for(const category of ['Mobility','Food & drink','Toileting']){
+    const entries=health.filter(n=>n.category===category);
+    section('gpNotes'+categories.indexOf(category),category+' · '+entries.length,entries.map(noteText));
+   }
+
   };
  }
  function linksFor(box,items,section){
