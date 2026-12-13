@@ -105,7 +105,7 @@ test('browser saves fictional care, blocks offline controls, reconnects and expi
     await page.locator('#loginform button').click();
     await page.locator('#sharedEdit textarea[name=notes]').fill('Fictional browser test handover');
     await page.getByRole('button', { name: 'Save entry', exact: true }).click();
-    await page.locator('#sharedList').getByText('Fictional browser test handover · 0 ml', { exact: true }).waitFor();
+    await page.locator('#sharedList').getByText('Fictional browser test handover', { exact: true }).waitFor();
     const saved = await getDocs(shared(dbFor(localId)));
     assert.ok(saved.docs.some(document => document.data().notes === 'Fictional browser test handover'));
     await page.context().setOffline(true);
@@ -114,7 +114,7 @@ test('browser saves fictional care, blocks offline controls, reconnects and expi
     assert.equal(await page.locator('#app').evaluate(el=>el.inert), true);
     await page.context().setOffline(false);
     await page.locator('#connectionWarning').waitFor({state:'hidden'});
-    await page.locator('#sharedList').getByText('Fictional browser test handover · 0 ml', {exact:true}).waitFor();
+    await page.locator('#sharedList').getByText('Fictional browser test handover', {exact:true}).waitFor();
     await page.locator('#quick').getByText('Write').click();
     await page.locator('#sharedEdit textarea[name=notes]').click();
     // Advance browser time without waiting fifteen real minutes.
@@ -426,7 +426,7 @@ test('four role browser access to fictional shared care records',async()=>{
      const note=page.locator('#sharedEdit');
      assert.equal(await note.locator('select').inputValue(),'Concerns & handover');
      await note.locator('textarea').fill('Fictional night handover <b>review</b>');
-     await note.locator('button').first().click();
+     await note.locator('[type=submit]').click();
      await page.locator('#shiftNotes summary').click();
      await page.locator('#shiftNotes').getByText(/Fictional night handover/).waitFor();
      assert.match(await page.locator('#shiftNotes').textContent(),/Fictional night handover <b>review<.b>/);
@@ -498,7 +498,7 @@ test('four role browser access to fictional shared care records',async()=>{
      await page.locator('#quick').getByText('Write').click();
      await page.locator('#sharedEdit textarea[name=notes]').fill(notes);
      await page.getByRole('button',{name:'Save entry',exact:true}).click();
-     await page.locator('#sharedList').getByText(notes+' · 0 ml',{exact:true}).waitFor();
+     await page.locator('#sharedList').getByText(notes,{exact:true}).waitFor();
      const saved=await getDocs(shared(dbFor(localId)));
      assert.ok(saved.docs.some(d=>d.data().notes===notes&&d.data().actor===localId));
     }
@@ -566,7 +566,7 @@ test('fictional shared care synchronises across independent phone and tablet bro
    const notes='Fictional sync '+randomUUID();
    await pages[i].locator('#sharedEdit textarea[name=notes]').fill(notes);
    await pages[i].getByRole('button',{name:'Save entry',exact:true}).click();
-   for(const page of pages)await page.locator('#sharedList').getByText(notes+' · 0 ml',{exact:true}).waitFor();
+   for(const page of pages)await page.locator('#sharedList').getByText(notes,{exact:true}).waitFor();
   }
   const disconnected=pages[0],online=pages[1];
   await disconnected.context().setOffline(true);
@@ -575,10 +575,10 @@ test('fictional shared care synchronises across independent phone and tablet bro
   await online.locator('#quick').getByText('Write').click();
   await online.locator('#sharedEdit textarea[name=notes]').fill(notes);
   await online.getByRole('button',{name:'Save entry',exact:true}).click();
-  await online.locator('#sharedList').getByText(notes+' · 0 ml',{exact:true}).waitFor();
+  await online.locator('#sharedList').getByText(notes,{exact:true}).waitFor();
   await disconnected.context().setOffline(false);
   await disconnected.waitForFunction(()=>navigator.onLine);
-  await disconnected.locator('#sharedList').getByText(notes+' · 0 ml',{exact:true}).waitFor({timeout:45000});
+  await disconnected.locator('#sharedList').getByText(notes,{exact:true}).waitFor({timeout:45000});
   await disconnected.context().setOffline(true);
   await disconnected.waitForFunction(()=>!navigator.onLine);
   await env.withSecurityRulesDisabled(async ctx=>updateDoc(doc(ctx.firestore(),'users',uids[0]),{active:false}));
@@ -586,7 +586,7 @@ test('fictional shared care synchronises across independent phone and tablet bro
   await online.locator('#quick').getByText('Write').click();
   await online.locator('#sharedEdit textarea[name=notes]').fill(restricted);
   await online.getByRole('button',{name:'Save entry',exact:true}).click();
-  await online.locator('#sharedList').getByText(restricted+' · 0 ml',{exact:true}).waitFor();
+  await online.locator('#sharedList').getByText(restricted,{exact:true}).waitFor();
   await disconnected.context().setOffline(false);
   await disconnected.waitForFunction(()=>navigator.onLine);
   await assertFails(getDocs(collection(dbFor(uids[0]),'sharedCare')));
@@ -594,7 +594,7 @@ test('fictional shared care synchronises across independent phone and tablet bro
   await disconnected.locator('#sharedList article').first().waitFor({state:'detached'});
   await disconnected.reload();
   await disconnected.locator('#sharedEdit').waitFor({state:'detached'});
-  assert.equal(await disconnected.getByText(restricted+' · 0 ml',{exact:true}).count(),0);
+  assert.equal(await disconnected.getByText(restricted,{exact:true}).count(),0);
  }finally{await browser.close();}
 });
 
@@ -675,6 +675,9 @@ test('family browser displays multiple revision warning and full fictional audit
  const date=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/London',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
  const original=await addDoc(shared(dbFor('carer')),entry('carer',{date,notes:tag}));
  for(const suffix of ['A','B'])await addDoc(shared(dbFor('carer')),entry('carer',{date,kind:'correction',target:original.id,notes:tag+' '+suffix,reason:'Fictional review '+suffix}));
+ // Put the corrected note beyond the first eight displayed records.
+ const careDb=shared(dbFor('carer'));
+ await Promise.all(Array.from({length:9},(_,i)=>addDoc(careDb,entry('carer',{date,time:'16:0'+i,notes:'Later visit '+i}))));
  const email='review-'+randomUUID()+'@example.test',password='emulator-only-review-password';
  const response=await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-key',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password,returnSecureToken:true})});
  assert.ok(response.ok);
@@ -690,6 +693,9 @@ test('family browser displays multiple revision warning and full fictional audit
   await page.locator('#loginform button').click();
   await page.getByText('Signed in as Family. Separate from legacy records and MAR.',{exact:true}).waitFor();
   const article=page.locator('#sharedList article').filter({hasText:tag});
+  await page.locator('#reviewNotes').waitFor();
+  assert.equal(await article.count(),0);
+  await page.locator('#reviewNotes').click();
   await article.getByText('Multiple revisions — review required.',{exact:true}).waitFor();
   const shift=page.locator('#shiftNotes');
   assert.match(await shift.textContent(),/Multiple revisions/);
@@ -713,6 +719,8 @@ test('family browser displays multiple revision warning and full fictional audit
   assert.doesNotMatch(await shift.textContent(),/tea/);
   assert.equal(await page.locator('#sharedSummary .metric').first().textContent(),'0 ml');
   await page.locator('#sharedDate').fill(date);
+  await page.locator('#reviewNotes').click();
+  await article.waitFor();
   assert.equal(await article.locator('button').count(),0);
  }finally{await browser.close();}
 });
@@ -729,11 +737,16 @@ test('phone and tablet handover preserves drafts and shows a saved observation o
   await env.withSecurityRulesDisabled(async ctx=>setDoc(doc(ctx.firestore(),'users',localId),{role:'Carer',active:true}));
   const page=await browser.newPage({viewport:{width:360,height:800},hasTouch:true});
   page.setDefaultTimeout(12000);
+  await page.clock.install();
   await page.goto('http://127.0.0.1:5000/?emulator');
   await page.locator('#loginform input[name=email]').fill(email);
   await page.locator('#loginform input[name=password]').fill(password);
   await page.locator('#loginform button').click();
   const form=page.locator('#sharedEdit'),note=form.locator('[name=notes]');
+  await page.getByRole('button',{name:'Washed',exact:true}).tap();
+  await page.getByRole('button',{name:'Dressed',exact:true}).tap();
+  assert.equal(await note.inputValue(),'Washed.\nDressed.');
+  await note.fill('');
   await form.locator('select').selectOption({label:'Health & wellbeing'});
   await note.fill('Fictional evening observation');
   await page.locator('#sharedDate').fill('2031-01-09');
@@ -752,11 +765,11 @@ test('phone and tablet handover preserves drafts and shows a saved observation o
   await form.locator('select').selectOption({label:'Health & wellbeing'});
   const alerts=[];
   page.once('dialog',async d=>{alerts.push(d.message());await d.accept();});
-  await form.locator('button').first().tap();
+  await form.locator('[type=submit]').tap();
   assert.match(alerts[0],/Food & drink/);
   assert.equal(await note.inputValue(),'Fictional evening observation');
   await form.locator('[name=fluid]').fill('0');
-  await form.locator('button').first().tap();
+  await form.locator('[type=submit]').tap();
   const shift=page.locator('#shiftNotes');
   await shift.locator('summary').tap();
   await shift.getByText(/Fictional evening observation/).waitFor();
@@ -771,13 +784,40 @@ test('phone and tablet handover preserves drafts and shows a saved observation o
   await page.locator('#addShift').tap();
   assert.equal(await form.locator('[name=date]').inputValue(),'2031-01-09');
   await note.fill('Fictional morning visit requested');
-  await form.locator('button').first().tap();
+  await form.locator('[type=submit]').tap();
   await shift.getByText(/Fictional morning visit requested/).waitFor();
   await page.reload();
   await page.locator('#sharedDate').fill('2031-01-09');
   await shift.locator('summary').tap();
   await shift.getByText(/Fictional morning visit requested/).waitFor();
   assert.match(await shift.innerText(),/21:15/);
+  const busyDay='2032-05-10';
+  await env.withSecurityRulesDisabled(async ctx=>{
+   const care=shared(ctx.firestore());
+   await Promise.all(Array.from({length:24},(_,i)=>addDoc(care,entry(localId,{
+    date:busyDay,time:String(i).padStart(2,'0')+':00',notes:'Visit '+i,
+    category:i%2?'Personal care':'Food & drink',fluid:i%2?0:100
+   }))));
+  });
+  await page.locator('#sharedDate').fill(busyDay);
+  await page.getByText(/Showing 8 of 24/).waitFor();
+  await page.locator('#noteFilter').selectOption({label:'Personal care'});
+  await page.getByText(/Showing 8 of 12/).waitFor();
+  await page.getByText('Show 4 older notes').click();
+  assert.equal(await page.locator('#sharedList article').count(),12);
+  assert.equal(await page.locator('#jumpDrink .metric').textContent(),'1200 ml');
+  await page.locator('#jumpList').tap();
+  await page.getByText(/Showing 8 of 24/).waitFor();
+
+  const due=new Date(Date.now()+60000);
+  const date=due.toLocaleDateString('en-CA',{timeZone:'Europe/London'});
+  const time=due.toLocaleTimeString('en-GB',{timeZone:'Europe/London',hour:'2-digit',minute:'2-digit'});
+  await addDoc(collection(dbFor(owner),'marSchedules'),{name:'Fictional clock test',dose:'One unit',date,due:time});
+  await page.locator('#marDate').fill(date);
+  const outcome=page.locator('#marRows article').filter({hasText:'Fictional clock test'}).locator('.outcome');
+  await outcome.getByText('Pending',{exact:true}).waitFor();
+  await page.clock.fastForward(130000);
+  await outcome.getByText(/OVERDUE/).waitFor();
  }finally{await browser.close();}
 });
 
