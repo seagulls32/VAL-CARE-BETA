@@ -68,10 +68,18 @@ html{scroll-padding-top:64px}
 }
 :is(.fold,#adminFold,#shiftNotes,#marReview,.delayNote)[open]>summary::after{transform:translateY(-70%) rotate(45deg)}
 summary:focus-visible{outline:3px solid #ae6600;outline-offset:-3px}
+#nav{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#nav details{grid-column:1/-1}
+#nav summary,#ownerActivity summary{padding:14px 4px;cursor:pointer;font-weight:bold}
+#nav details button{margin:3px 0;width:100%;background:#eef6f6;color:#234653}
+#nav button[aria-current=page]{outline:3px solid #318880}
+#ownerActivity{border-top:1px solid #cadbde;margin:8px 0}
+#ownerActivity button{width:100%;background:white;color:#234653;text-align:left}
+#view:empty{display:none}
 </style><header><h2>Val's Care Record</h2>Beta 0.16 · Development candidate</header><aside>Fictional data only. Shared care pilot; not approved for actual care.</aside><main><section id="login"><form id="loginform"><h2>Account sign-in</h2><input name="email" type="email" autocomplete="username" autocapitalize="none" placeholder="Email" required><input name="password" type="password" autocomplete="current-password" placeholder="Password" required><button>Sign in</button></form>
 <button type="button" id="forgot" style="margin-top:10px;background:white;color:#234653">Forgot password?</button>
 <p id="resetMessage" role="status"></p>
-<small>Keep this tab open. If you switch apps, return to this tab to continue.</small></section><aside id="connectionWarning" role="alert" hidden>Offline — connection lost. Saving is unavailable until the connection returns.</aside><p id="status" role="status"></p><button id="logout" hidden>Sign out</button></main><main id="shared" hidden></main><div id="app" hidden><details id="adminFold"><summary>Administration and earlier records</summary><nav id="nav"></nav><main id="view"></main></details></div><script type="module">
+<small>Keep this tab open. If you switch apps, return to this tab to continue.</small></section><aside id="connectionWarning" role="alert" hidden>Offline — connection lost. Saving is unavailable until the connection returns.</aside><p id="status" role="status"></p><button id="logout" hidden>Sign out</button></main><main id="shared" hidden></main><div id="app" hidden><details id="adminFold"><summary>Administration</summary><nav id="nav"></nav><main id="view"></main></details></div><script type="module">
 import {createSignOut} from './sign-out.mjs';
 import {initializeApp,deleteApp} from 'https://www.gstatic.com/firebasejs/13.5.0/firebase-app.js';
 import {getAuth,signInWithCustomToken,signInWithEmailAndPassword,onAuthStateChanged,signOut,setPersistence,browserSessionPersistence,inMemoryPersistence,createUserWithEmailAndPassword,sendPasswordResetEmail,connectAuthEmulator} from 'https://www.gstatic.com/firebasejs/13.5.0/firebase-auth.js';
@@ -89,9 +97,28 @@ const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/London',year:'
 const cats=['Personal care','Food & drink','Toileting','Health & wellbeing','Mobility','Sleep','Activities & visits','Concerns & incidents','Notes & handover','Historical information'],tasks={'Personal care':['Washed','Dressed','Oral care','Hearing aids'],'Food & drink':['Breakfast','Lunch','Evening meal','Snack','Drink offered'],'Toileting':['Toilet supported','Continence care'],'Health & wellbeing':['Comfort checked','Wellbeing checked'],'Mobility':['Walking supported','Transfer supported','Freezing observed'],'Sleep':['Settled for bed','Night waking'],'Activities & visits':['Activity','Family visit']};
 let sharedAudit=[],sharedRecords=[],names=new Map();
 const authorName=id=>id===ownerUid?'Administrator':names.get(id)||'Unknown user';
-let data=null,day=today(),tab='Overview',edit=null,busy=false,filters={date:'',who:'',type:''};const opt=(a,v)=>a.map(x=>`<option ${x===v?'selected':''}>${E(x)}</option>`).join('');const go=t=>{tab=t;edit=null;render()};window.go=go;window.setDay=v=>{day=v;render()};window.editEntry=id=>{edit=id;tab='Add entry';render()};
+let data=null,day=today(),tab='Management',edit=null,busy=false,filters={date:'',who:'',type:''};const opt=(a,v)=>a.map(x=>`<option ${x===v?'selected':''}>${E(x)}</option>`).join('');const go=t=>{tab=t;edit=null;render()};window.go=go;window.setDay=v=>{day=v;render()};window.editEntry=id=>{edit=id;tab='Add entry';render()};
 const dateField=()=>`<input aria-label="Record date" type=date value="${E(day)}" onchange="setDay(this.value)">`;
-function render(){if(!data)return;let {records,meds,audit}=data;if(['Overview','Care records'].includes(tab))records=[...records,...sharedRecords.map(x=>({...x,shared:true}))];let r=records.filter(x=>x.date===day),m=meds.filter(x=>x.date===day),h='';$('nav').innerHTML=['Overview','Care records','Add entry','Earlier medication','Audit','Users'].map(t=>`<button onclick="go('${t}')">${t}</button>`).join('');if(tab==='Overview'){h=`<section><h2>Daily overview</h2>${dateField()}<div class=grid><div>Fluids<div class=metric>${r.filter(x=>!x.voided).reduce((s,x)=>s+Number(x.fluid||0),0)} ml</div></div><div>Medication given<div class=metric>${m.filter(x=>x.status==='Given').length}/${m.length}</div></div><div>Care entries<div class=metric>${r.filter(x=>!x.voided).length}</div></div><div>Active accounts<div class=metric>${activeCount===null?'—':activeCount}</div></div></div><p class=refused>${m.filter(x=>['Refused','Omitted'].includes(x.status)).length} medication refusals / omissions</p></section><section><h3>Seven-day hydration history</h3>${Array.from({length:7},(_,i)=>{let d=new Date(day+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+i-6);let date=d.toISOString().slice(0,10),n=records.filter(x=>x.date===date&&!x.voided).reduce((s,x)=>s+Number(x.fluid||0),0);return `<p>${uk(date)} · ${n} ml<br><progress max=2000 value=${n} style="width:100%"></progress></p>`}).join('')}<small>Recorded amounts, not clinical targets.</small></section>`}else if(tab==='Care records'){h=`<section><h2>Care timeline</h2>${dateField()}${r.sort((a,b)=>b.time.localeCompare(a.time)).map(x=>x.shared?sharedTimelineCard(x):`<article class="${x.voided?'voided':''}"><b>${E(x.category)} · ${E(x.time)}</b><p>${E((x.tasks||[]).join(', '))}</p><p>${E(x.notes)}</p>${x.action?`<p>Follow-up: ${E(x.action)}</p>`:''}<small>${E(x.by)} · ${E(x.status)} ${x.fluid?' · '+E(x.fluid)+' ml':''}</small><p>${x.voided?'Entered in error: '+E(x.reason):`<button onclick="editEntry(${Number(x.id)})">Correct</button> <button onclick="voidEntry(${Number(x.id)})">Void</button>`}</p></article>`).join('')||'No entries'}</section>`}else if(tab==='Add entry'){let x=records.find(r=>r.id===edit)||{};h=`<section><h2>${edit?'Correct':'Add'} care entry</h2><form id=entry><label>Date<input name=date type=date required value="${E(x.date||today())}"></label><label>Time<input name=time type=time required value="${E(x.time||now())}"></label><label>Category<select name=category>${opt(cats,x.category)}</select></label><div id=tasks></div><label>Outcome<select name=status>${opt(['Recorded','Completed','Declined','Assistance required','Concern','Not required'],x.status)}</select></label><label id=fluidLabel>Fluid consumed (ml)<input name=fluid type=number min=0 value="${E(x.fluid||0)}"></label><label>Observations<textarea name=notes>${E(x.notes)}</textarea></label><label>Action / follow-up<textarea name=action>${E(x.action)}</textarea></label>${edit?'<label>Reason for correction<input name=reason required></label>':''}<button>Save entry</button> <button type=button onclick="go('Care records')">Discard changes</button></form></section>`}else if(tab==='Earlier medication'){h=`<section><h2>Medication record</h2>${dateField()}${m.map(x=>`<article><b>${E(x.name)} · ${E(x.due)}</b><p>${E(x.dose)} · <b class="${E(x.status.toLowerCase())}">${E(x.status)}</b> · ${E(x.actual)}</p><small>${x.status==='Pending'?'':E(x.by)} ${E(x.notes)}</small><p><button onclick="medForm(${Number(x.id)})">${x.status==='Pending'?'Record outcome':'Correct record'}</button></p></article>`).join('')||'No medication scheduled in demo data.'}<div id=medform></div></section>`}else if(tab==='Users'){h='<section id=usersPanel>Loading users…</section>'}else if(tab==='Audit'){h=auditPanel([...audit,...sharedAudit]);}$('view').innerHTML=h;if(tab==='Audit')bindAudit();if(tab==='Users')loadUsers();if(tab==='Add entry'){let f=$('entry'),x=records.find(r=>r.id===edit)||{};function fields(selected=[]){let a=tasks[f.category.value]||[];$('tasks').innerHTML=a.length?`<fieldset><legend>Care tasks recorded</legend>${a.map(t=>`<label><input type=checkbox name=tasks value="${E(t)}" ${selected.includes(t)?'checked':''}> ${E(t)}</label>`).join('')}</fieldset>`:'';let show=f.category.value==='Food & drink';$('fluidLabel').hidden=!show;$('fluidLabel').style.display=show?'block':'none';f.fluid.disabled=!show}fields(x.tasks||[]);f.category.onchange=()=>fields();f.onsubmit=saveEntry}}
+function render(){if(!data)return;let {records,meds,audit}=data;if(['Overview','Care records'].includes(tab))records=[...records,...sharedRecords.map(x=>({...x,shared:true}))];let r=records.filter(x=>x.date===day),m=meds.filter(x=>x.date===day),h='';const historyTabs=['Care records','Overview','Earlier medication','Add entry'];
+ const action=(target,label)=>`<button type="button" onclick="go('${target}')" ${tab===target?'aria-current="page"':''}>${label}</button>`;
+ $('nav').innerHTML=action('Users','Users')+action('Audit','Audit')+
+  `<details ${historyTabs.includes(tab)?'open':''}><summary>Record history</summary>
+  ${action('Care records','Care timeline')}
+  ${action('Overview','Seven-day fluid history')}
+  ${action('Earlier medication','Earlier medication records')}
+  ${action('Add entry','Add to earlier logbook')}</details>`;
+ if(tab==='Overview'){h=`<section><h3>Seven-day fluid history</h3><p>Includes shared notes and the earlier logbook. Home shows shared notes only.</p>${dateField()}${Array.from({length:7},(_,i)=>{let d=new Date(day+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+i-6);let date=d.toISOString().slice(0,10),n=records.filter(x=>x.date===date&&!x.voided).reduce((s,x)=>s+Number(x.fluid||0),0);return `<p>${uk(date)} · ${n} ml<br><progress max=2000 value=${n} style="width:100%"></progress></p>`}).join('')}<small>Recorded amounts, not clinical targets.</small></section>`}else if(tab==='Care records'){h=`<section><h2>Care timeline</h2><p>Shared notes and earlier logbook records</p>${dateField()}${r.sort((a,b)=>b.time.localeCompare(a.time)).map(x=>x.shared?sharedTimelineCard(x):`<article class="${x.voided?'voided':''}"><b>${E(x.category)} · ${E(x.time)}</b><p>${E((x.tasks||[]).join(', '))}</p><p>${E(x.notes)}</p>${x.action?`<p>Follow-up: ${E(x.action)}</p>`:''}<small>${E(x.by)} · ${E(x.status)} ${x.fluid?' · '+E(x.fluid)+' ml':''}</small><p>${x.voided?'Entered in error: '+E(x.reason):`<button onclick="editEntry(${Number(x.id)})">Correct</button> <button onclick="voidEntry(${Number(x.id)})">Void</button>`}</p></article>`).join('')||'No entries'}</section>`}else if(tab==='Add entry'){let x=records.find(r=>r.id===edit)||{};h=`<section><h2>${edit?'Correct':'Add'} earlier logbook entry</h2><aside>Only the owner can see this logbook. Use Write for a shared care note.</aside><form id=entry><label>Date<input name=date type=date required value="${E(x.date||today())}"></label><label>Time<input name=time type=time required value="${E(x.time||now())}"></label><label>Category<select name=category>${opt(cats,x.category)}</select></label><div id=tasks></div><label>Outcome<select name=status>${opt(['Recorded','Completed','Declined','Assistance required','Concern','Not required'],x.status)}</select></label><label id=fluidLabel>Fluid consumed (ml)<input name=fluid type=number min=0 value="${E(x.fluid||0)}"></label><label>Observations<textarea name=notes>${E(x.notes)}</textarea></label><label>Action / follow-up<textarea name=action>${E(x.action)}</textarea></label>${edit?'<label>Reason for correction<input name=reason required></label>':''}<button>Save entry</button> <button type=button onclick="go('Care records')">Discard changes</button></form></section>`}else if(tab==='Earlier medication'){h=`<section><h2>Earlier medication records</h2><aside>For current shared prescriptions use Scheduled or When needed on Home.</aside>${dateField()}${m.map(x=>`<article><b>${E(x.name)} · ${E(x.due)}</b><p>${E(x.dose)} · <b class="${E(x.status.toLowerCase())}">${E(x.status)}</b> · ${E(x.actual)}</p><small>${x.status==='Pending'?'':E(x.by)} ${E(x.notes)}</small><p><button onclick="medForm(${Number(x.id)})">${x.status==='Pending'?'Record outcome':'Correct record'}</button></p></article>`).join('')||'No medication scheduled in demo data.'}<div id=medform></div></section>`}else if(tab==='Users'){h='<section id=usersPanel>Loading users…</section>'}else if(tab==='Audit'){h=auditPanel([...audit,...sharedAudit]);}$('view').innerHTML=h;if(tab==='Audit')bindAudit();if(tab==='Users')loadUsers();if(tab==='Add entry'){let f=$('entry'),x=records.find(r=>r.id===edit)||{};function fields(selected=[]){let a=tasks[f.category.value]||[];$('tasks').innerHTML=a.length?`<fieldset><legend>Care tasks recorded</legend>${a.map(t=>`<label><input type=checkbox name=tasks value="${E(t)}" ${selected.includes(t)?'checked':''}> ${E(t)}</label>`).join('')}</fieldset>`:'';let show=f.category.value==='Food & drink';$('fluidLabel').hidden=!show;$('fluidLabel').style.display=show?'block':'none';f.fluid.disabled=!show}fields(x.tasks||[]);f.category.onchange=()=>fields();f.onsubmit=saveEntry}}
+function activityPanel(events,date,accounts){
+ const saved=events.filter(event=>auditDate(event)===date);
+ const total=key=>saved.filter(event=>event.action===sharedAction(key)).length;
+ const changes=total('correction')+total('void');
+ return `<details id=ownerActivity ${$('ownerActivity')?.open?'open':''}>
+ <summary>Admin · ${changes} care ${changes===1?'change':'changes'}</summary>
+ <button id=manageAccounts>Active accounts · <span id=accountCount>${accounts??'Checking…'}</span></button>
+ <small>Shared care saved on ${E(uk(date))} (UK)</small>
+ <button id=reviewActivity>New notes · ${total('entry')}<br>Corrections · ${total('correction')}<br>Voided · ${total('void')}<br>View audit for this date</button>
+ </details>`;
+}
 function sharedTimelineCard(x){
  const state=x.voided?'Entered in error':x.kind==='correction'?'Corrected':'Shared care';
  return `<article class="${x.voided?'voided':''}">
@@ -335,9 +362,21 @@ $('sharedSummary').innerHTML=`<label>Record date<input id=sharedDate type=date v
 <div id=dashAlerts role=status></div>
 <div id=flagAlert>${flags?flags+' flagged for handover':''}</div>
 <button id=jumpList>View ${daily.length} active care ${daily.length===1?'entry':'entries'}</button>
+${user.uid===ownerUid?activityPanel(sharedAudit,sharedDay,activeCount):''}
 ${shiftNotes(daily)}
 ${writable?'<button type=button id=addShift>Add handover note</button>':''}`;
 refreshDashboard();
+if(user.uid===ownerUid){
+ const manage=target=>{
+  if(!data||$('app').hidden){alert('Administration is unavailable. Check the connection.');return;}
+  if(tab==='Add entry'&&!confirm('Leave this earlier logbook entry and discard unsaved changes?'))return;
+  if(target==='Audit')filters={date:sharedDay,care:'',type:'',who:''};
+  go(target);
+  jump('app');
+ };
+ $('manageAccounts').onclick=()=>manage('Users');
+ $('reviewActivity').onclick=()=>manage('Audit');
+}
 $('jumpList').onclick=()=>filterNotes('');
  $('jumpDrink').onclick=()=>filterNotes('Drinks only');
  $('jumpMar').disabled=!$('marDate');
@@ -894,6 +933,7 @@ onAuthStateChanged(auth, async user => {
   filters = {date:'', who:'', type:''};
   $('view').replaceChildren();
   $('app').hidden = true;
+  $('nav').replaceChildren();
   $('login').hidden = !!user;
   $('logout').hidden = !user;
   if (!user) {
@@ -937,7 +977,7 @@ onAuthStateChanged(auth, async user => {
   }
 
   openShared(user, 'Administrator');
-  stopCount=onSnapshot(collection(db,'users'),{includeMetadataChanges:true},snap=>{if(!current())return;activeCount=snap.metadata.fromCache?null:1+snap.docs.filter(d=>d.id!==ownerUid&&d.data().active===true&&roles.includes(d.data().role)).length;if(data&&tab==='Overview')render();},()=>{activeCount=null;if(current()&&data&&tab==='Overview')render();});
+  stopCount=onSnapshot(collection(db,'users'),{includeMetadataChanges:true},snap=>{if(!current())return;activeCount=snap.metadata.fromCache?null:1+snap.docs.filter(d=>d.id!==ownerUid&&d.data().active===true&&roles.includes(d.data().role)).length;if($('accountCount'))$('accountCount').textContent=activeCount??'Checking…';},()=>{if(!current())return;activeCount=null;if($('accountCount'))$('accountCount').textContent='Unavailable';});
   try {
     const snapshot = await getDocFromServer(ref);
     if (!current()) return;
@@ -949,7 +989,7 @@ onAuthStateChanged(auth, async user => {
     }
     data = logbook;
     day = today();
-    go('Overview');
+    go('Management');
     $('app').hidden = false;
     status('Connected to Firebase. Fictional records only.');
   } catch (error) {

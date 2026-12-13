@@ -427,6 +427,7 @@ test('four role browser access to fictional shared care records',async()=>{
     await page.getByText('Signed in as '+role+'. Earlier records are separate.',{exact:true}).waitFor();
   assert.equal(await page.locator('#shared .fold[open]').count(),0);
     assert.equal(await page.locator('#sharedFormFold').count(),role==='Family'?0:1);
+    assert.equal(await page.locator('#ownerActivity').count(),0);
     assert.doesNotMatch(await page.locator('#quick').innerText(),/\b(PRN|MAR)\b/);
     await page.locator('#quick').getByText('When needed').click();
     const prn=page.locator('article').filter({hasText:'Fictional rehearsal PRN'});

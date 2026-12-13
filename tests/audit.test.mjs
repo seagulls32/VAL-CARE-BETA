@@ -55,3 +55,35 @@ test('mobile audit filters combine UK saved date, care date, author and action, 
  assert.match(await page.locator('#auditResults').innerText(),/Cup of tea · 200 ml/);
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
 });
+
+test('owner management menu separates record history and counts changes by UK date saved',async t=>{
+ const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
+ t.after(()=>browser.close());
+ const page=await browser.newPage({viewport:{width:360,height:780}});
+ page.setDefaultTimeout(3000);
+ const html=await readFile('index.html','utf8');
+ await page.setContent(html.split('</style>')[0]+'</style><div id=activity></div><nav id=nav></nav><main id=view></main>');
+ const code=html.slice(html.indexOf('const $=id'),html.indexOf('function showConnection'))+
+  html.slice(html.indexOf('const today='),html.indexOf('function log('));
+ await page.addScriptTag({content:code+`
+ const ownerUid='owner';
+ data={meds:[{name:'Earlier sample',date:'2030-06-02',due:'10:00',status:'Given'}],records:[{id:1,notes:'Earlier note',time:'12:00',date:'2030-06-02',fluid:125}],audit:[]};
+ day='2030-06-02';
+ const events=['entry','correction','void','correction'].map((kind,i)=>({action:sharedAction(kind),when:i===3?'01/06/2030':'02/06/2030'}));
+ $('activity').innerHTML=activityPanel(events,day,3);
+ go('Management');
+ `});
+ await page.getByText('Admin · 2 care changes').click();
+ assert.match(await page.locator('#manageAccounts').innerText(),/Active accounts · 3/);
+ assert.match(await page.locator('#reviewActivity').innerText(),/New notes · 1.*Corrections · 1.*Voided · 1/s);
+ assert.deepEqual(await page.locator('#nav button:visible').allTextContents(),['Users','Audit']);
+ assert.equal(await page.locator('#view').innerText(),'');
+ await page.getByText('Record history').click();
+ await page.getByRole('button',{name:'Care timeline'}).click();
+ await page.getByText('Earlier note').waitFor();
+ await page.getByRole('button',{name:'Seven-day fluid history'}).click();
+ await page.getByText(/02.06.2030 · 125 ml/).waitFor();
+ await page.getByRole('button',{name:'Earlier medication records'}).click();
+ await page.getByText(/Earlier sample/).waitFor();
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+});
