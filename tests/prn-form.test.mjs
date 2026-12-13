@@ -13,6 +13,12 @@ test('phone PRN review uses hours, catches mixed units and blocks inconsistent o
  const code=html.slice(html.indexOf('function openPrn('),html.indexOf('function openMar('));
  await page.addScriptTag({content:code+`
  const ownerUid='test',idleExpired=false,db={},E=String,collection=(_,name)=>name;
+ const doc=()=>({}),serverTimestamp=()=>null;
+ let fail=true;
+ async function runTransaction(db,fn){
+  if(fail){fail=false;throw Object.assign(new Error(),{code:'permission-denied'});}
+  await fn({get:async()=>({data:()=>({name:'Test',dose:'Test',instructions:'Test',intervalMinutes:240,periodMinutes:15,maxDoses:4})}),set:(_,data)=>window.saved=data});
+ }
  function onSnapshot(name,options,callback){
   const docs=name==='prnPrescriptions'?[{metadata:{},id:'test',data:()=>({name:'Test',instructions:'Test',dose:'Test',intervalMinutes:240,periodMinutes:15,maxDoses:4})}]:[];
   callback({metadata:{},docs});
@@ -34,4 +40,18 @@ test('phone PRN review uses hours, catches mixed units and blocks inconsistent o
  await page.locator('[name=window]').fill('24');
  assert.match(await page.getByRole('status').textContent(),/4 hours between doses. Maximum 4 doses in any 24 hours/);
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ await page.getByText('Cancel',{exact:true}).click();
+ await page.getByText('Correct prescription',{exact:true}).click();
+ for(const [key,value] of Object.entries({strength:'Fictional',when:'Test only',window:'24',reason:'Correct test units'})){
+  await page.locator('[name='+key+']').fill(value);
+ }
+ await units.selectOption('60');
+ page.on('dialog',d=>d.accept());
+ await page.getByText('Review and save correction').click();
+ await page.getByText(/Not saved. Firebase denied/).waitFor();
+ assert.equal(await page.locator('[name=reason]').inputValue(),'Correct test units');
+ await page.getByText('Review and save correction').click();
+ await page.getByText(/Correction saved for Test/).waitFor();
+ assert.equal(await page.evaluate(()=>window.saved.periodMinutes),1440);
+ assert.equal(await page.evaluate(()=>window.saved.revisions[0].periodMinutes),15);
 });

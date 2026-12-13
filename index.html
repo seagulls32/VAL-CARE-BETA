@@ -87,7 +87,7 @@ summary:focus-visible{outline:3px solid #ae6600;outline-offset:-3px}
 .reviewLink span{display:block;margin-top:5px;text-decoration:underline}
 article[data-record]:focus{outline:3px solid #22756d;outline-offset:2px}
 #shared #marCorrection input[type=radio]{width:20px;height:20px;margin:0 8px 0 0;vertical-align:middle}
-#shared #finalChoice[hidden]{display:none!important}
+#shared [data-reason][hidden],#shared #finalChoice[hidden]{display:none!important}
 #marCorrection fieldset{min-width:0;margin:12px 0}
 #gpOutput{overflow-wrap:anywhere;white-space:pre-line}
 @media print{
@@ -500,7 +500,33 @@ function openPrn(panel,user,role,live,report=()=>{}){
  let rows=[[],[],[],[]],ready=[false,false,false,false],busy=false;
  const active=()=>live()&&!idleExpired&&navigator.onLine&&ready.every(Boolean)&&!busy;
  const owner=user.uid===ownerUid;
- async function save(fn){if(!active())return;busy=true;draw();try{await fn();}catch(err){if(live())alert('Medication record not saved: '+err.message);}finally{busy=false;if(live())draw();}}
+ const receipt=document.createElement('p');
+ receipt.setAttribute('role','alert');
+ receipt.hidden=true;
+ async function save(fn,success){
+  if(!active())return;
+  busy=true;
+  receipt.hidden=!success;
+  receipt.textContent=success?'Saving prescription…':'';
+  for(const field of form.elements)field.disabled=true;
+  draw();
+  try{
+   await fn();
+   if(success)receipt.textContent=success;
+  }catch(err){
+   if(live()){
+    receipt.hidden=false;
+    receipt.textContent='Not saved. '+(err.code==='permission-denied'?'Firebase denied this change. Check account access and prescription rules.':err.message);
+   }
+  }finally{
+   busy=false;
+   for(const field of form.elements)field.disabled=false;
+   if(live()){
+    draw();
+    if(!receipt.hidden)receipt.scrollIntoView({block:'center'});
+   }
+  }
+ }
  const duration=m=>m%60?m+' minute'+(m===1?'':'s'):m/60+' hour'+(m===60?'':'s');
  const summary=p=>'Wait at least '+duration(p.intervalMinutes)+' between doses. Maximum '+p.maxDoses+(p.maxDoses===1?' dose':' doses')+' in any '+duration(p.periodMinutes)+'.';
  const form=document.createElement('form');
@@ -518,10 +544,11 @@ function openPrn(panel,user,role,live,report=()=>{}){
   ${timeField('window','Count doses over the last')}
   <p>Count back from now. This time does not extend the gap between doses.</p>
   <p role="status"></p>
+  <label hidden data-reason>Why are you correcting this prescription?<textarea name="reason" maxlength="1000"></textarea></label>
   <button>Review prescription</button> <button type="reset">Cancel</button>`;
  const status=form.querySelector('[role=status]');
  let editing=null;
- form.onreset=()=>{editing=null;form.elements.medicine.readOnly=false;form.querySelector('h4').textContent='Add a fictional prescription';form.hidden=true;status.textContent='';};
+ form.onreset=()=>{editing=null;form.querySelector('[data-reason]').hidden=true;form.elements.reason.required=false;form.querySelector('button').textContent='Review prescription';form.elements.medicine.readOnly=false;form.querySelector('h4').textContent='Add a fictional prescription';form.hidden=true;status.textContent='';};
  function limits(){
   const fields=new FormData(form);
   const minutes=k=>Number(fields.get(k))*Number(fields.get(k+'Unit'));
@@ -538,7 +565,7 @@ function openPrn(panel,user,role,live,report=()=>{}){
  };
  form.onsubmit=e=>{
   e.preventDefault();
-  if(!active())return;
+  if(!active()){status.textContent='Not saved. Wait for the server connection and try again.';return;}
   const {intervalMinutes,periodMinutes,maxDoses}=limits();
   const fields=new FormData(form);
   const [name,strength,amount,when,how]=['medicine','strength','amount','when','how'].map(k=>fields.get(k).trim());
@@ -546,11 +573,11 @@ function openPrn(panel,user,role,live,report=()=>{}){
   if(problem(limits())){status.textContent=problem(limits());return;}
   const dose=strength+' · '+amount;
   const instructions='When needed — '+when+'\nHow to give it — '+how;
-  if(!confirm([name,dose,instructions,summary(limits()),'Save this fictional prescription?'].join('\n')))return;
+  const reason=fields.get('reason').trim();
+  if(editing&&!reason){status.textContent='Enter a reason for the correction.';return;}
+  if(!confirm([name,dose,instructions,summary(limits()),editing?'Save this correction?':'Save this fictional prescription?'].join('\n'))){status.textContent='Not saved. Check the details and try again.';return;}
   if(editing){
    const original=editing;
-   const reason=prompt('Why are you correcting this prescription?')?.trim();
-   if(!reason||reason.length>1000)return;
    save(async()=>{
     const ref=doc(db,'prnPrescriptions',original.id);
     await runTransaction(db,async tx=>{
@@ -561,7 +588,7 @@ function openPrn(panel,user,role,live,report=()=>{}){
       changedAt:serverTimestamp(),reason,revisions:[...revisions,{...previous,actor,changedAt,reason:priorReason}]});
     });
     form.reset();
-   });
+   },'Correction saved for '+name+'. '+summary({intervalMinutes,periodMinutes,maxDoses}));
    return;
   }
   save(async()=>{const bytes=new TextEncoder().encode(name.toLowerCase());const hash=await crypto.subtle.digest('SHA-256',bytes);const id=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');await runTransaction(db,async tx=>{const p=doc(db,'prnPrescriptions',id);if((await tx.get(p)).exists())throw Error('This medicine is already listed');tx.set(p,{name,dose,instructions,intervalMinutes,periodMinutes,maxDoses});});form.reset();});
@@ -573,6 +600,7 @@ function openPrn(panel,user,role,live,report=()=>{}){
   refresh=[];
   report('',errors.length?'Records for medication when required are unavailable.':!ready.every(Boolean)?'Checking medication when required…':'');
   panel.innerHTML='<h3>Medicines when needed — fictional pilot only</h3><p>Fixed doses only. Check the prescription and all other medication records before administration. This pilot is not approved for real care.</p>';
+  panel.append(receipt);
   if(errors.length){medicationUnavailable(panel,'Medication when required',errors);return;}
   if(!ready.every(Boolean)){panel.append('Awaiting server confirmation');return;}
   const [prescriptions,guards,events,stops]=rows;
@@ -592,7 +620,7 @@ function openPrn(panel,user,role,live,report=()=>{}){
      action:!consistent?'History incomplete. Refresh and check the record.':issue+(owner&&!g&&!recent.length?' Review prescription.':' Ask the administrator to review.')});
    }
    article.innerHTML='<b>'+E(p.name)+' · '+E(p.dose)+'</b><p style="white-space:pre-line">'+E(p.instructions)+'</p><p>'+E(summary(p))+'</p><p>'+
-    (stop?'Discontinued — '+E(stop.reason):issue?E(issue):!consistent?'Administration history incomplete. Refresh and review before recording.':next?'Last recorded (UK): '+E(london(g.lastAt))+'<br>Earliest time under pilot limits (UK): '+E(next.toLocaleString('en-GB',{timeZone:'Europe/London'})):'No administration recorded')+'</p>';
+    (stop?'Discontinued — '+E(stop.reason):issue?'Recording disabled. '+E(issue):!consistent?'Administration history incomplete. Refresh and review before recording.':next?'Last recorded (UK): '+E(london(g.lastAt))+'<br>Earliest time under pilot limits (UK): '+E(next.toLocaleString('en-GB',{timeZone:'Europe/London'})):'No administration recorded')+'</p>';
    const usable=!stop&&consistent&&!issue;
    const b=document.createElement('button');
    if(usable){
@@ -628,6 +656,10 @@ function openPrn(panel,user,role,live,report=()=>{}){
      if(!active()||(!form.hidden&&!confirm('Discard the open prescription draft?')))return;
      form.reset();
      editing=p;
+     receipt.hidden=true;
+     form.querySelector('[data-reason]').hidden=false;
+     form.elements.reason.required=true;
+     form.querySelector('button').textContent='Review and save correction';
      form.hidden=false;
      form.querySelector('h4').textContent='Correct a fictional prescription';
      const fields=form.elements;
