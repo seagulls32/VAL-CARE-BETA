@@ -400,7 +400,7 @@ test('four role browser access to fictional shared care records',async()=>{
   await assertFails(setDoc(doc(dbFor(owner),'prnPrescriptions','invalid-period'),{...prnFixture,intervalMinutes:240,periodMinutes:15}));
   const legacy=doc(collection(dbFor(owner),'marSchedules'));
   const modern=doc(collection(dbFor(owner),'marSchedules'));
-  const fixture={name:'Fictional legacy tablet',dose:'Test A',due:'08:30',date:'2030-01-02'};
+  const fixture={name:'Fictional legacy tablet',dose:'Test A',due:'08:30',date:'2025-01-02'};
   await setDoc(legacy,fixture);
   const stopped=await addDoc(collection(dbFor(owner),'marSchedules'),{...fixture,name:'Fictional discontinued'});
   await setDoc(doc(dbFor(owner),'marDiscontinuations',stopped.id),{actor:owner,createdAt:serverTimestamp(),reason:'Fictional stop'});
@@ -439,12 +439,14 @@ test('four role browser access to fictional shared care records',async()=>{
     assert.doesNotMatch(await page.locator('#quick').innerText(),/\b(PRN|MAR)\b/);
     if(role==='Administrator'){
      const warning=page.locator('#dashAlerts button').filter({hasText:'Fictional refusal'});
+     await page.locator('#sharedSummary').getByText(/Outstanding medicine reviews/).waitFor();
      await warning.click();
      assert.equal(await page.locator('#marDate').inputValue(),'2025-03-01');
      const accept=d=>d.accept(d.type()==='prompt'?'Fictional review complete':undefined);
      page.on('dialog',accept);
      await page.getByRole('button',{name:'Mark resolved'}).click();
      await warning.waitFor({state:'detached'});
+     await page.locator('#marRows').getByText('✓ Review resolved').waitFor();
      page.off('dialog',accept);
      await page.locator('#marRows summary').click();
      await page.locator('#marRows').getByText(/Fictional review complete/).waitFor();
@@ -468,7 +470,7 @@ test('four role browser access to fictional shared care records',async()=>{
      await page.locator('#gp summary').click();
      await page.locator('#dashAlerts button').filter({hasText:'Fictional revised tablet'}).click();
      await page.locator('#marRows .delayNote p').waitFor();
-     assert.equal(await page.locator('#marDate').inputValue(),'2030-01-02');
+     assert.equal(await page.locator('#marDate').inputValue(),'2025-01-02');
     }
     await page.locator('#prnAlert button').filter({hasText:'Fictional incomplete PRN'}).click();
     assert.match(await page.locator('article:focus').innerText(),/history incomplete/);
@@ -537,7 +539,7 @@ test('four role browser access to fictional shared care records',async()=>{
      assert.ok(await revisedRow.locator('.delayNote p').isHidden());
      await revisedRow.locator('[data-correct]').click();
      const form=page.locator('#marCorrection');
-     assert.match(await form.locator('h3').innerText(),/Fictional revised dose · 2030-01-02 at 08:30/);
+     assert.match(await form.locator('h3').innerText(),/Fictional revised dose · 2025-01-02 at 08:30/);
      assert.match(await form.locator('aside').innerText(),/Fictional instructions/);
      await form.locator('[value=resolved]').check();
      assert.equal(await form.locator('[name=actual]').inputValue(),'');
@@ -580,7 +582,9 @@ test('four role browser access to fictional shared care records',async()=>{
      await form.locator('button').click();
      await delayedWarning.waitFor({state:'detached'});
      assert.match(messages[2],/Given at 08:45.*Fictional revised dose.*08:30/);
-     await revisedRow.locator('p').first().filter({hasText:'Fictional follow-up'}).waitFor();
+     await revisedRow.getByText('✓ Delay resolved').waitFor();
+     await revisedRow.locator('.outcomeDetails summary').click();
+     await revisedRow.locator('.outcomeDetails').getByText(/Fictional follow-up/).waitFor();
      assert.equal((await getDoc(original)).data().status,'Delayed');
     }
     if(role==='Family'){
@@ -881,11 +885,11 @@ test('phone and tablet handover preserves drafts and shows a saved observation o
   assert.equal(await note.inputValue(),'Fictional evening observation');
   await page.locator('#sharedPrnFold > summary').tap();
   assert.ok(await note.isVisible());
-  await page.locator('#sharedDate').fill('2031-01-09');
+  await page.locator('#sharedDate').fill('2025-01-09');
   page.once('dialog',d=>d.dismiss());
   await page.locator('#addShift').tap();
   assert.equal(await note.inputValue(),'Fictional evening observation');
-  await form.locator('[name=date]').fill('2031-01-09');
+  await form.locator('[name=date]').fill('2025-01-09');
   await form.locator('[name=time]').fill('21:15');
   assert.ok(await form.locator('[name=fluid]').isHidden());
   for(const label of ['Scheduled medicines','Medicines when needed','Notes','Write']){
@@ -916,12 +920,12 @@ test('phone and tablet handover preserves drafts and shows a saved observation o
    assert.ok(await page.locator('#sharedSummary').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
   }
   await page.locator('#addShift').tap();
-  assert.equal(await form.locator('[name=date]').inputValue(),'2031-01-09');
+  assert.equal(await form.locator('[name=date]').inputValue(),'2025-01-09');
   await note.fill('Fictional morning visit requested');
   await form.locator('[type=submit]').tap();
   await shift.getByText(/Fictional morning visit requested/).waitFor();
   await page.reload();
-  await page.locator('#sharedDate').fill('2031-01-09');
+  await page.locator('#sharedDate').fill('2025-01-09');
   await shift.locator(':scope > summary').tap();
   await shift.getByText(/Fictional morning visit requested/).waitFor();
   await page.locator('#shiftHealth summary').tap();
@@ -1024,8 +1028,9 @@ test('owner schedules two daily times for exactly seven shared dates',async()=>{
   await group.getByText('Manage 18:43 dose').click();
   assert.ok(await group.locator('[data-stop]').first().isHidden());
   assert.ok(await group.locator('[data-stop]').last().isVisible());
-  await rows.last().locator('[data-dose]').click();
-  assert.match(await page.locator('#marOutcome h3').textContent(),/18:43/);
+  assert.ok(await rows.last().locator('[data-dose]').isDisabled());
+  assert.ok(await page.locator('#sharedEdit [name=date]').evaluate(el=>el.validity.rangeOverflow));
+  assert.equal(await page.locator('#marOutcome').count(),0);
   for(let day=13;day<=21;day++){
    const date='2035-12-'+day;
    await (day%2?med:home).fill(date);
@@ -1043,6 +1048,8 @@ test('owner schedules two daily times for exactly seven shared dates',async()=>{
   assert.equal(await group.locator('aside').count(),1);
   assert.equal(await group.locator('article:focus time').textContent(),'18:43');
   assert.ok(await group.locator('[data-stop]').last().isHidden());
+  await rows.last().locator('[data-dose]').click();
+  assert.match(await page.locator('#marOutcome h3').textContent(),/18:43/);
   await home.fill('2035-12-21');
   await page.locator('#quick').getByText('Write').click();
   await page.locator('#sharedEdit [name=notes]').fill('Keep my draft');

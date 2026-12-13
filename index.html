@@ -17,6 +17,9 @@
 #shared input,#shared select,#shared textarea{min-width:0}
 @media(max-width:420px){#shared section{padding:10px}#sharedSummary button{width:100%}}
 #marRows .outcome,#doseSummary [role=status]{padding:10px;border-left:5px solid;background:#e3eff9;color:#214574}
+#reviewTotals{padding:10px;background:#edf6f6;margin:8px 0;overflow-wrap:anywhere}
+#marRows .reviewed{color:#654814;background:#fff4da}
+.resolvedMark{display:block;color:#146444;font-weight:650;margin:6px 0}
 #marRows .given{background:#e4f6ed;color:#125339}
 #marRows .delayed{background:#fff1ce;color:#6c4500}
 #marRows .attention,#doseSummary [role=status]{color:#842131;background:#ffe7eb}
@@ -281,7 +284,7 @@ function noteDayNotice(){
  const input=$('sharedEdit')?.elements.date;
  if(!input)return;
  const value=input.value;
- const text=!value?'Choose a date for this note.':value!==sharedDay?'This note keeps its own date · '+uk(value):
+ const text=!value?'Choose a date for this note.':value>today()?'Future date · '+uk(value)+' · Choose today or an earlier date to save this note.':value!==sharedDay?'This note keeps its own date · '+uk(value):
   value===today()?'':(value<today()?'Past date':'Future date')+' · '+uk(value);
  if($('noteDayNotice').textContent!==text)$('noteDayNotice').textContent=text;
 }
@@ -346,6 +349,7 @@ stopNames=onSnapshot(collection(db,'displayNames'),{includeMetadataChanges:true}
 if(user.uid===ownerUid)getDocs(collection(db,'users')).then(async snap=>{for(const d of snap.docs){if(!live())return;const name=d.data().name;if(typeof name==='string'&&name.trim())await runTransaction(db,async tx=>{const p=doc(db,'displayNames',d.id),old=await tx.get(p);if(old.data()?.name!==name.trim())tx.set(p,{name:name.trim()});});}}).catch(()=>{});
 function form(kind='entry',target=null){if(!writable||!live()||!serverReady||!navigator.onLine)return;const x=target||{};$('sharedForm').innerHTML=`<button id=newNote hidden>Add a care note</button><form id=sharedEdit><div id=noteDayNotice class=dateNotice role=status></div><h3>${({entry:"Add a care note",correction:"Correct a care note",void:"Mark a note as entered in error"})[kind]}</h3><label>Date<input name=date type=date required value="${E(x.date||sharedDay)}"></label><label>Time<input name=time type=time required value="${E(x.time||now())}"></label><label>Category<select name=category>${opt(categories,x.category||categories[0])}</select></label><label>Notes<textarea name=notes placeholder="What happened? What did you do?" maxlength=4000 required>${E(x.notes||'')}</textarea></label><label>Drink amount in ml (food and drink only)<input name=fluid type=number min=0 max=5000 step=1 value="${E(x.fluid||0)}"></label>${kind==='entry'?'':'<label>Reason<textarea name=reason required maxlength=1000></textarea></label>'}<button type=submit>Save ${E(kind)}</button> <button type=button id=sharedCancel>Cancel</button></form>`;
  const editor=$('sharedEdit');
+ if(kind!=='void')editor.elements.date.max=today();
  noteDayNotice();
  editor.elements.date.oninput=noteDayNotice;
  $('newNote').onclick=()=>jump('sharedForm');
@@ -401,7 +405,7 @@ function form(kind='entry',target=null){if(!writable||!live()||!serverReady||!na
  };
  editor.elements.category.onchange=syncCategory;
  syncCategory();
- $('sharedEdit').oninput=e=>e.currentTarget.dataset.edited='true';$('sharedCancel').onclick=()=>form();$('sharedEdit').onsubmit=async e=>{e.preventDefault();if(!live()||!serverReady||!navigator.onLine)return;const f=e.target,v=Object.fromEntries(new FormData(f));if(!v.notes.trim()){alert('Enter notes before saving.');return;}
+ $('sharedEdit').oninput=e=>e.currentTarget.dataset.edited='true';$('sharedCancel').onclick=()=>form();$('sharedEdit').onsubmit=async e=>{e.preventDefault();if(!live()||!serverReady||!navigator.onLine)return;const f=e.target,v=Object.fromEntries(new FormData(f));if(kind!=='void'&&v.date>today()){alert('Choose today or an earlier date.');return;}if(!v.notes.trim()){alert('Enter notes before saving.');return;}
 if(kind!=='void'&&v.notes.split('\n').some(line=>/^(Mum said|I noticed|What I did) —$/.test(line.trim()))){alert('Complete or remove the empty prompt.');return;}
 if(kind!=='entry'&&!v.reason.trim()){alert('Enter a reason for this change.');return;}
 if(v.category!=='Food & drink'&&Number(v.fluid)>0){alert('Choose Food & drink to record fluids, or clear the fluid amount.');return;}
@@ -434,6 +438,7 @@ $('sharedSummary').innerHTML=`<label>Record date<input id=sharedDate type=date v
 <button id=jumpDrink>Fluids<span class=metric>${drinks.reduce((n,x)=>n+Number(x.fluid),0)} ml</span><small>${drinks.length?'Last drink '+E(drinks[0].time):'No drinks recorded'}</small></button>
 <button id=jumpMar>Medication<span class=metric id=medTotal>Checking…</span><small id=medNext>Scheduled doses</small></button>
 </div>
+${role==='Administrator'?'<div id=reviewTotals role=status></div>':''}
 <div id=dashAlerts role=status></div>
 <div id=flagAlert>${flags?flags+' flagged for handover':''}</div>
 <button id=jumpList>View ${daily.length} active care ${daily.length===1?'entry':'entries'}</button>
@@ -564,8 +569,8 @@ function openPrn(panel,user,role,live,report=()=>{}){
  form.innerHTML=`
   <h4>Add a fictional prescription</h4>
   <label>Medicine name<input name="medicine" required></label>
-  <label>Strength<input name="strength" required></label>
-  <label>How much per dose?<input name="amount" required></label>
+  <label>Strength per unit<input name="strength" placeholder="Strength shown on the label" required></label>
+  <label>Amount for one dose<input name="amount" placeholder="For example, 1 fictional tablet" required></label><small>Enter the time between doses separately below.</small>
   <label>When is it needed?<textarea name="when" required></textarea></label>
   <label>How should it be given?<textarea name="how" required></textarea></label>
   ${timeField('gap','Minimum time between doses')}
@@ -600,6 +605,10 @@ function openPrn(panel,user,role,live,report=()=>{}){
   const [name,strength,amount,when,how]=['medicine','strength','amount','when','how'].map(k=>fields.get(k).trim());
   if(![name,strength,amount,when,how].every(Boolean)){status.textContent='Complete each field.';return;}
   if(problem(limits())){status.textContent=problem(limits());return;}
+  if(strength.toLowerCase()===amount.toLowerCase()||amount.toLowerCase().startsWith(strength.toLowerCase()+' every ')){
+   status.textContent='Check both fields. Enter the strength of one unit and the amount for one dose separately.';
+   form.elements.strength.focus();return;
+  }
   const dose=strength+' · '+amount;
   const instructions='When needed — '+when+'\nHow to give it — '+how;
   const reason=fields.get('reason').trim();
@@ -648,8 +657,13 @@ function openPrn(panel,user,role,live,report=()=>{}){
     if(issue||!consistent)issues.push({id:p.id,title:p.name+' · '+p.dose,
      action:!consistent?'History incomplete. Refresh and check the record.':issue+(owner&&!g&&!recent.length?' Review prescription.':' Ask the administrator to review.')});
    }
-   article.innerHTML='<b>'+E(p.name)+' · '+E(p.dose)+'</b><p style="white-space:pre-line">'+E(p.instructions)+'</p><p>'+E(summary(p))+'</p><p>'+
-    (stop?'Discontinued — '+E(stop.reason):issue?'Recording disabled. '+E(issue):!consistent?'Administration history incomplete. Refresh and review before recording.':next?'Last recorded (UK): '+E(london(g.lastAt))+'<br>Earliest time under pilot limits (UK): '+E(next.toLocaleString('en-GB',{timeZone:'Europe/London'})):'No administration recorded')+'</p>';
+   const parts=p.dose.split(' · ');
+   const repeated=parts.length===2&&(parts[0].trim().toLowerCase()===parts[1].trim().toLowerCase()||
+    parts[1].trim().toLowerCase().startsWith(parts[0].trim().toLowerCase()+' every '));
+   const doseLabel=repeated?'<br>Recorded dose: '+E(parts[1])+'<br>Check strength against the prescription.':parts.length===2?
+    '<br>Strength per unit: '+E(parts[0])+'<br>Amount per dose: '+E(parts[1]):'<br>Recorded dose: '+E(p.dose);
+   article.innerHTML='<b>'+E(p.name)+'</b>'+doseLabel+'<p style="white-space:pre-line">'+E(p.instructions)+'</p><p>'+E(summary(p))+'</p><p>'+
+    (stop?'Discontinued — '+E(stop.reason):issue?'Recording disabled. '+E(issue):!consistent?'Administration history incomplete. Refresh and review before recording.':next?'Last recorded (UK): '+E(london(g.lastAt))+'<br>Next recording allowed from (UK): '+E(next.toLocaleString('en-GB',{timeZone:'Europe/London'})):'No administration recorded')+'</p>';
    const latest=consistent&&g?recent.find(e=>e.id===g.event):null;
    const observations=id=>effects?.filter(x=>x.event===id)||[];
    const effectText=x=>E(x.note)+' · '+E(authorName(x.actor))+' · '+E(london(x.createdAt))+' UK';
@@ -671,7 +685,8 @@ function openPrn(panel,user,role,live,report=()=>{}){
      const now=Date.now();
      const count=recent.filter(e=>e.createdAt.toMillis()>now-p.periodMinutes*60000).length;
      const blocked=next&&now<next.getTime();
-     const text='Doses left under the rolling limit for this entry — '+Math.max(0,p.maxDoses-count)+(count>=p.maxDoses?'. Limit reached.':blocked?'. Wait longer between doses.':'');
+     const text=count>=p.maxDoses?'Limit reached.':blocked?'Minimum time between doses has not passed.':
+      'Doses remaining under the '+duration(p.periodMinutes)+' limit: '+(p.maxDoses-count);
      if(info.textContent!==text)info.textContent=text;
      b.disabled=!active()||!!blocked;
     };
@@ -776,9 +791,19 @@ function openPrn(panel,user,role,live,report=()=>{}){
 }
 
 function openMar(user,role,live,homeDate,register,careReady,useDay){
- let asNeeded;
+ let asNeeded,scheduledCount=null,neededCount=null,reviewsReady=false;
+ function reviewTotals(){
+  const box=$('reviewTotals');
+  if(!box)return;
+  const complete=scheduledCount!==null&&neededCount!==null&&reviewsReady;
+  const text=(complete?'Outstanding medicine reviews · '+(scheduledCount+neededCount):'Medicine review count incomplete')+
+    ' — Scheduled: '+(scheduledCount??'checking')+' · When needed: '+(neededCount??'checking')+' · All dates';
+  if(box.textContent!==text)box.textContent=text;
+ }
  const errors=[];
  const panel=$('sharedMar');const prnPanel=document.createElement('section');panel.after(prnPanel);const stopPrn=openPrn(prnPanel,user,role,live,(count,warning,issues,records)=>{
+  neededCount=issues?.length??null;
+  reviewTotals();
   asNeeded=records;$('gpOutput')?.replaceChildren();
   if($('prnCount'))$('prnCount').textContent=count;
   if(issues)linksFor($('prnAlert'),issues,prnPanel);
@@ -786,7 +811,7 @@ function openMar(user,role,live,homeDate,register,careReady,useDay){
  });let schedules=[],outcomes=new Map(),corrections=[],discontinued=new Map(),changes=new Map(),ready=[false,false,false,false,false],selected=today(),saving=false;
  const writable=role!=='Family';
  const admin=role==='Administrator';
- let reviews=new Map(),reviewsReady=false;
+ let reviews=new Map();
  const reviewKey=(id,o)=>id+'_'+(o.target?o.id:'original');
  if(admin){
   const output=$('gpOutput');
@@ -887,7 +912,9 @@ function openMar(user,role,live,homeDate,register,careReady,useDay){
  }
  function dateWarning(){
   const current=today();
-  const message=selected===current?'':(selected<current?'Past date':'Future date')+' · '+uk(selected);
+  const message=selected===current?'':(selected<current?'Past date':'Future date')+' · '+uk(selected)+(selected>current?' · Outcomes can only be recorded on or after this date.':'');
+  const field=$('sharedEdit')?.elements.date;
+  if(field?.max&&field.max!==current){field.max=current;field.dispatchEvent(new Event('input'));}
   for(const el of document.querySelectorAll('#shared .dateNotice:not(#noteDayNotice)'))if(el.textContent!==message)el.textContent=message;
  }
  function dashboard(){
@@ -897,6 +924,7 @@ function openMar(user,role,live,homeDate,register,careReady,useDay){
   put('marDay',unavailable?'· unavailable':'· '+uk(selected));
   if(!$('medTotal'))return;
   if(unavailable){
+   scheduledCount=null;reviewTotals();
    put('medTotal',errors.length?'Unavailable':'Checking…');
    put('medNext','');
    put('dashAlerts',errors.length?'Scheduled medication records unavailable.':'Waiting for medication records.');
@@ -921,6 +949,7 @@ function openMar(user,role,live,homeDate,register,careReady,useDay){
    else continue;
    warnings.push({id:x.id,date:x.date,title:x.name+' · '+uk(x.date)+' '+x.due+' · '+(o?.status||'overdue'),action});
   }
+  scheduledCount=warnings.length;reviewTotals();
   linksFor($('dashAlerts'),warnings,panel);
  }
  register(dashboard,selectDay);
@@ -959,7 +988,7 @@ function openMar(user,role,live,homeDate,register,careReady,useDay){
   summary.id='doseSummary';
   summary.innerHTML='<p><b>Scheduled:</b> '+daily.length+' · <b>Given:</b> '+given+' · <b>Pending:</b> '+pending+' · <b>Delayed:</b> '+delayed+' · <b>Other outcomes:</b> '+(daily.length-given-pending-delayed-stopped)+' · <b>Discontinued:</b> '+stopped+'</p>'+'<p role="status" hidden></p>';
   $('marRows').before(summary);
-  $('marRows').innerHTML=schedules.filter(x=>x.date===selected).sort((a,b)=>a.due.localeCompare(b.due)).map(x=>{const change=changes.get(x.id);x=currentDose(x);const cancellation=discontinued.get(x.id),original=outcomes.get(x.id),history=corrections.filter(c=>c.target===x.id),o=history[0]||original;return '<article data-record="'+E(x.id)+'"><b>'+E(x.name)+' · '+E(x.dose)+' · '+E(x.due)+'</b>'+(x.instructions?'<aside>Instructions: '+E(x.instructions)+'</aside>':'')+'<p '+(!o&&!cancellation?'data-due="'+E(x.due)+'" ':'')+'class="outcome '+(cancellation?'':o?.status==='Given'?'given':o?.status==='Delayed'?'delayed':overdue(x)||['Refused','Omitted'].includes(o?.status)?'attention':'')+'">'+E(cancellation?'Discontinued':o?.status||(overdue(x)?'OVERDUE — review required':'Pending'))+(o?' · '+E(o.actual)+' · '+E(authorName(o.actor))+(o.status==='Delayed'?' · Follow-up needed':' · '+E(o.notes)):'')+'</p>'+(o?.status==='Delayed'?'<details class="delayNote"><summary>Delay notes</summary><p>'+E(o.notes)+'</p></details>':'')+(!o&&!cancellation&&writable?'<button data-dose="'+E(x.id)+'">Record outcome</button>':'')+(o&&['Administrator','Care Manager'].includes(role)?'<button data-correct="'+E(x.id)+'">'+(o.status==='Delayed'?'Follow up delayed dose':'Correct outcome')+'</button>':'')+(cancellation?'<p>Discontinued: '+E(cancellation.reason)+' · '+E(authorName(cancellation.actor))+'</p>':(!o&&user.uid===ownerUid?'<button data-stop="'+E(x.id)+'">Discontinue dose</button> <button data-group="'+E(x.id)+'">Discontinue matching future doses</button>'+(' <button data-change="'+E(x.id)+'">Change dose / instructions</button> <button data-bulk-change="'+E(x.id)+'">Amend matching future doses</button>'):''))+(change?'<p>Changed from '+E(schedules.find(s=>s.id===x.id).dose)+' · '+E(change.reason)+' · '+E(authorName(change.actor))+'</p><button data-amend-history="'+E(x.id)+'">View amendment history</button>':'')+(original?'<details><summary>Outcome history</summary>'+[original,...history.slice().reverse()].map(c=>'<p>'+E(c.status)+' · '+E(c.actual)+' · '+E(authorName(c.actor))+' · '+E(c.createdAt?.toDate().toLocaleString('en-GB')||'')+' · '+'<br><b>Notes</b> '+E(c.notes)+(c.reason?'<br><b>Review reason</b> '+E(c.reason):'')+'</p>').join('')+'</details>':'')+'</article>';}).join('')||'<p>No shared doses scheduled.</p>';
+  $('marRows').innerHTML=schedules.filter(x=>x.date===selected).sort((a,b)=>a.due.localeCompare(b.due)).map(x=>{const change=changes.get(x.id);x=currentDose(x);const cancellation=discontinued.get(x.id),original=outcomes.get(x.id),history=corrections.filter(c=>c.target===x.id),o=history[0]||original;return '<article data-record="'+E(x.id)+'"><b>'+E(x.name)+' · '+E(x.dose)+' · '+E(x.due)+'</b>'+(x.instructions?'<aside>Instructions: '+E(x.instructions)+'</aside>':'')+'<p '+(!o&&!cancellation?'data-due="'+E(x.due)+'" ':'')+'class="outcome '+(cancellation?'':o?.status==='Given'?'given':o?.status==='Delayed'?'delayed':overdue(x)||['Refused','Omitted'].includes(o?.status)?'attention':'')+'">'+E(cancellation?'Discontinued':o?.status||(overdue(x)?'OVERDUE — review required':'Pending'))+(o?' · '+E(o.actual)+' · '+E(authorName(o.actor))+(o.status==='Delayed'?' · Follow-up needed':''):'')+'</p>'+(o?.status==='Delayed'?'<details class="delayNote"><summary>Delay notes</summary><p>'+E(o.notes)+'</p></details>':'')+(!o&&!cancellation&&writable?'<button data-dose="'+E(x.id)+'">Record outcome</button>':'')+(o&&['Administrator','Care Manager'].includes(role)?'<button data-correct="'+E(x.id)+'">'+(o.status==='Delayed'?'Follow up delayed dose':'Correct outcome')+'</button>':'')+(cancellation?'<p>Discontinued: '+E(cancellation.reason)+' · '+E(authorName(cancellation.actor))+'</p>':(!o&&user.uid===ownerUid?'<button data-stop="'+E(x.id)+'">Discontinue dose</button> <button data-group="'+E(x.id)+'">Discontinue matching future doses</button>'+(' <button data-change="'+E(x.id)+'">Change dose / instructions</button> <button data-bulk-change="'+E(x.id)+'">Amend matching future doses</button>'):''))+(change?'<p>Changed from '+E(schedules.find(s=>s.id===x.id).dose)+' · '+E(change.reason)+' · '+E(authorName(change.actor))+'</p><button data-amend-history="'+E(x.id)+'">View amendment history</button>':'')+(original?'<details class="outcomeDetails"><summary>Outcome details and history</summary>'+[original,...history.slice().reverse()].map(c=>'<p>'+E(c.status)+' · '+E(c.actual)+' · '+E(authorName(c.actor))+' · '+E(c.createdAt?.toDate().toLocaleString('en-GB')||'')+' · '+'<br><b>Notes</b> '+E(c.notes)+(c.reason?'<br><b>Review reason</b> '+E(c.reason):'')+'</p>').join('')+'</details>':'')+'</article>';}).join('')||'<p>No shared doses scheduled.</p>';
   for(const stop of panel.querySelectorAll('[data-stop]')){
    const section=document.createElement('details');
    section.className='delayNote doseManagement';
@@ -1018,6 +1047,7 @@ function openMar(user,role,live,homeDate,register,careReady,useDay){
   const pendingRows=[...$('marRows').querySelectorAll('.outcome[data-due]')];
   updateDue=()=>{
    const date=today(),time=now();
+   for(const action of panel.querySelectorAll('[data-dose],[data-correct]'))action.disabled=selected>date;
    let count=0;
    for(const row of pendingRows){
     const late=selected<date||(selected===date&&row.dataset.due<time);
@@ -1040,9 +1070,22 @@ function openMar(user,role,live,homeDate,register,careReady,useDay){
     note.textContent='Review resolved · '+review.status+' · '+authorName(review.actor)+' · '+review.createdAt.toDate().toLocaleString('en-GB')+' — '+review.reason;
     row.querySelector('details:last-of-type')?.append(note);
    }
+   if(o&&['Given','Not required'].includes(o.status)&&[outcomes.get(id),...corrections.filter(c=>c.target===id)].some(c=>c?.status==='Delayed')){
+    const resolved=document.createElement('span');
+    resolved.className='resolvedMark';
+    resolved.textContent='✓ Delay resolved';
+    row.querySelector('.outcome').after(resolved);
+   }
    if(!['Refused','Omitted'].includes(o?.status))continue;
    const key=reviewKey(id,o);
-   if(reviews.has(key)){row.append(' Review resolved. See outcome history.');continue;}
+   if(reviews.has(key)){
+    row.querySelector('.outcome').classList.replace('attention','reviewed');
+    const mark=document.createElement('span');
+    mark.className='resolvedMark';
+    mark.textContent='✓ Review resolved';
+    row.querySelector('.outcome').after(mark);
+    continue;
+   }
    if(!admin)continue;
    if(!reviewsReady){row.append(' Resolution records unavailable.');continue;}
    const button=document.createElement('button');
@@ -1108,8 +1151,8 @@ function openMar(user,role,live,homeDate,register,careReady,useDay){
   function leaveReview(){
    return !$('marReview')?.dataset.edited||confirm('Discard your unsaved changes and open another dose?');
   }
-  panel.querySelectorAll('[data-dose]').forEach(b=>b.onclick=()=>{const id=b.dataset.dose;if(outcomes.has(id)||discontinued.has(id)||saving)return;let x=schedules.find(x=>x.id===id);if(!x||!leaveReview())return;const change=changes.get(id);x=currentDose(x);$('marInput').innerHTML='<form id=marOutcome>'+doseHeading(x)+'<label>Outcome<select name=status required><option value="">Choose outcome</option>'+opt(['Given','Refused','Omitted','Delayed','Not required'],'')+'</select></label><label>Actual time<input type=time name=actual required value="'+E(now())+'"></label><label>Notes<textarea name=notes maxlength=4000></textarea></label><button>Confirm outcome</button></form>';$('marOutcome').onsubmit=async e=>{e.preventDefault();if(!live()||!ready.every(Boolean)||!navigator.onLine||idleExpired||saving)return;const v=Object.fromEntries(new FormData(e.target));if(v.status!=='Given'&&!v.notes.trim()){alert('Enter a reason.');return;}if(!confirm('Record '+v.status+' at '+v.actual+' for '+doseSummary(x)+'?'))return;saving=true;try{await runTransaction(db,async tx=>{const p=doc(db,'marOutcomes',id),old=await tx.get(p);const cancelled=await tx.get(doc(db,'marDiscontinuations',id));const revised=await tx.get(doc(db,'marChanges',id));if(revised.exists()!==Boolean(change)||(revised.exists()&&!revised.data().createdAt.isEqual(change.createdAt)))throw Error('Prescription changed; review before recording');if(cancelled.exists())throw Error('Dose discontinued');if(old.exists())throw Error('Outcome already recorded');tx.set(p,{actor:user.uid,createdAt:serverTimestamp(),status:v.status,actual:v.actual,notes:v.notes.trim()});});}catch(err){if(live())alert('Outcome not saved: '+err.message);}finally{saving=false;if(live())draw();}};});
-  panel.querySelectorAll('[data-correct]').forEach(b=>b.onclick=()=>{const id=b.dataset.correct,x=schedules.find(x=>x.id===id),o=corrections.find(c=>c.target===id)||outcomes.get(id);if(!x||!o||saving)return;
+  panel.querySelectorAll('[data-dose]').forEach(b=>b.onclick=()=>{const id=b.dataset.dose;if(selected>today()||outcomes.has(id)||discontinued.has(id)||saving)return;let x=schedules.find(x=>x.id===id);if(!x||!leaveReview())return;const change=changes.get(id);x=currentDose(x);$('marInput').innerHTML='<form id=marOutcome>'+doseHeading(x)+'<label>Outcome<select name=status required><option value="">Choose outcome</option>'+opt(['Given','Refused','Omitted','Delayed','Not required'],'')+'</select></label><label>Actual time<input type=time name=actual required value="'+E(now())+'"></label><label>Notes<textarea name=notes maxlength=4000></textarea></label><button>Confirm outcome</button></form>';$('marOutcome').onsubmit=async e=>{e.preventDefault();if(selected>today()||!live()||!ready.every(Boolean)||!navigator.onLine||idleExpired||saving)return;const v=Object.fromEntries(new FormData(e.target));if(v.status!=='Given'&&!v.notes.trim()){alert('Enter a reason.');return;}if(!confirm('Record '+v.status+' at '+v.actual+' for '+doseSummary(x)+'?'))return;saving=true;try{await runTransaction(db,async tx=>{const p=doc(db,'marOutcomes',id),old=await tx.get(p);const cancelled=await tx.get(doc(db,'marDiscontinuations',id));const revised=await tx.get(doc(db,'marChanges',id));if(revised.exists()!==Boolean(change)||(revised.exists()&&!revised.data().createdAt.isEqual(change.createdAt)))throw Error('Prescription changed; review before recording');if(cancelled.exists())throw Error('Dose discontinued');if(old.exists())throw Error('Outcome already recorded');tx.set(p,{actor:user.uid,createdAt:serverTimestamp(),status:v.status,actual:v.actual,notes:v.notes.trim()});});}catch(err){if(live())alert('Outcome not saved: '+err.message);}finally{saving=false;if(live())draw();}};});
+  panel.querySelectorAll('[data-correct]').forEach(b=>b.onclick=()=>{const id=b.dataset.correct,x=schedules.find(x=>x.id===id),o=corrections.find(c=>c.target===id)||outcomes.get(id);if(!x||!o||saving||selected>today())return;
    const existing=$('marReview');
    if(existing?.dataset.dose===id){
     existing.open=true;
@@ -1160,12 +1203,12 @@ function openMar(user,role,live,homeDate,register,careReady,useDay){
     review.scrollIntoView({block:'nearest'});
    };
    review.scrollIntoView();
-   $('marCorrection').onsubmit=async e=>{e.preventDefault();if(!live()||!ready.every(Boolean)||!navigator.onLine||idleExpired||saving)return;const v=Object.fromEntries(new FormData(e.target));if(delayed){
+   $('marCorrection').onsubmit=async e=>{e.preventDefault();if(selected>today()||!live()||!ready.every(Boolean)||!navigator.onLine||idleExpired||saving)return;const v=Object.fromEntries(new FormData(e.target));if(delayed){
     if(v.decision==='open'){v.status='Delayed';v.actual=o.actual;}
     else if(v.decision!=='resolved'||!['Given','Refused','Omitted','Not required'].includes(v.status)||!v.actual)return;
    }
    if(!v.reason.trim()){alert('Enter a reason for the correction.');return;}if(v.status!=='Given'&&!v.notes.trim()){alert('Enter a reason for this outcome in Notes.');return;}if(!confirm((v.status==='Delayed'?'Keep warning open. Record ':'Record revised outcome ')+v.status+' at '+v.actual+' for '+doseSummary(dose)+'?'))return;saving=true;try{await addDoc(collection(db,'marCorrections'),{target:id,actor:user.uid,createdAt:serverTimestamp(),status:v.status,actual:v.actual,notes:v.notes.trim(),reason:v.reason.trim()});}catch(err){if(live())alert('Correction not saved: '+err.message);}finally{saving=false;if(live())draw();}};});
-  if(user.uid===ownerUid){const form=document.createElement('form');form.id='scheduleForm';form.innerHTML='<h3>Add fictional scheduled dose</h3><label>Medication<input name=name required maxlength=200></label><label>Dose at each time<input name=dose required maxlength=200></label><label>Special administration instructions<textarea name=instructions maxlength=2000></textarea></label><label>Due time<input name=due type=time required></label><div id=extraTimes></div><button type=button id=addTime>Add another time</button><label>Repeat daily for (days)<input name=days type=number min=1 max=28 step=1 value=1 required></label><button>Add scheduled doses</button>';panel.append(form);
+  if(user.uid===ownerUid){const form=document.createElement('form');form.id='scheduleForm';form.innerHTML='<h3>Add fictional scheduled dose</h3><label>Medication<input name=name required maxlength=200></label><label>Dose at each time<input name=dose placeholder="Amount for one scheduled time" required maxlength=200></label><label>Special administration instructions<textarea name=instructions maxlength=2000></textarea></label><label>Due time<input name=due type=time required></label><div id=extraTimes></div><button type=button id=addTime>Add another time</button><label>Repeat daily for (days)<input name=days type=number min=1 max=28 step=1 value=1 required></label><button>Add scheduled doses</button>';panel.append(form);
    form.oninput=()=>form.dataset.edited='true';
    $('addTime').onclick=()=>{
     const row=document.createElement('div');

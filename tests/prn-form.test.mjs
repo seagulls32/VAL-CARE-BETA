@@ -40,6 +40,8 @@ test('phone PRN review uses hours, catches mixed units and blocks inconsistent o
  await page.locator('[name=window]').fill('24');
  assert.match(await page.getByRole('status').textContent(),/4 hours between doses. Maximum 4 doses in any 24 hours/);
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ await page.getByText('Review prescription').click();
+ assert.match(await page.getByRole('status').textContent(),/Check both fields/);
  await page.getByText('Cancel',{exact:true}).click();
  await page.getByText('Correct prescription',{exact:true}).click();
  for(const [key,value] of Object.entries({strength:'Fictional',when:'Test only',window:'24',reason:'Correct test units'})){
