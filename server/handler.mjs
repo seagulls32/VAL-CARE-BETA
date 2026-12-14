@@ -1,8 +1,8 @@
 import {security} from './security.mjs';
 
 // Mount at /api/care behind same-origin HTTPS with a size-limited JSON parser.
-export function handler(auth,db){
-  const api=security(auth,db);
+export function handler(auth,db,administratorOnly=null){
+  const api=security(auth,db,administratorOnly);
   return async(req,res)=>{
     res.setHeader('Cache-Control','no-store');
     try{

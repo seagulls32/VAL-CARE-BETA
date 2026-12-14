@@ -14,3 +14,11 @@ The automated isolation test uses a disposable emulator and fictional records on
 ## Separate closed hosting build
 
 Place only the registered Firebase web configuration object as JSON in the ignored web.local.json beside prepare.mjs. The fingerprint pins the registration supplied by the owner. Run `node ops/live/prepare.mjs` from the repository root. This checks the supplied values locally, without proving the project is reachable or the caller has access. The output deliberately contains no application, scripts, credentials, SDK or forms. No production deployment is wired into the preview workflow. The separate hosting config contains no database rules target. Never use the repository root hosting build for this project.
+
+## Administrator access rehearsal
+
+Run `npm run rehearse:access` with Chromium installed and emulator ports free. This uses the app sign-in and sign-out flow with a separate demo project, an in-memory browser build and a loopback test adapter. Keep the ordinary beta build and the closed hosting site separate. Never upload the hosting directory to the live project.
+
+The server factory in access.mjs requires an explicit project and a privately configured SHA-256 fingerprint of the project ID, a colon and the authorised UID. It checks the active Administrator profile at issue, check and renewal. Revocation remains possible after suspension. Provisioning is disabled. Keep client Firestore rules closed.
+
+This rehearsal does not install a server. Before any live trial, review hosting and costs, privileged MFA and service identity permissions, implement the same-origin /api/care transport with bounded JSON requests and no credential logging, and test real token signing and expiry. The isolated access page only confirms a session. Care and medication screens stay closed. See RELEASE-V24.md for the remaining rollout checks.

@@ -7,10 +7,11 @@ function requireAccess(ok){
   if(!ok) throw Error('Access denied');
 }
 
-export function security(auth,db){
+export function security(auth,db,administratorOnly=null){
   async function session(token,action){
     const identity=await auth.verifyIdToken(token,true);
     const {uid,sid}=identity;
+    if(administratorOnly) requireAccess(administratorOnly(uid));
     const issuing=action==='issue';
     requireAccess(issuing ? !sid && identity.firebase.sign_in_provider==='password'
       : ['check','renew','revoke'].includes(action) && /^[a-f0-9-]{36}$/.test(sid));
@@ -26,8 +27,9 @@ export function security(auth,db){
         if(action==='revoke'){tx.delete(ref);return;}
       }
       const profile=(await tx.get(db.collection('users').doc(uid))).data();
-      const role=uid===owner?'Administrator':profile?.active===true && profile.role;
+      const role=!administratorOnly && uid===owner?'Administrator':profile?.active===true && profile.role;
       requireAccess(limits.has(role));
+      if(administratorOnly) requireAccess(role==='Administrator');
       if(!issuing) requireAccess(current.data().role===role && current.data().expires.toMillis()>now);
       if(action==='check')return current.data().expires.toMillis();
       const expires=Timestamp.fromMillis(now+limits.get(role)*60000);
@@ -39,6 +41,7 @@ export function security(auth,db){
 
   // The caller persists a random request ID across retries. Never adopt an existing email.
   async function provision(token,{requestId,email,name,role}){
+    requireAccess(!administratorOnly);
     const identity=await auth.verifyIdToken(token,true);
     requireAccess(identity.uid===owner && /^[a-f0-9-]{36}$/.test(identity.sid)
       && /^[a-f0-9-]{36}$/.test(requestId) && limits.has(role)

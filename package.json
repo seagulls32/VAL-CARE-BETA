@@ -5,7 +5,8 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "test": "npm run build && firebase emulators:exec --project demo-val-care-beta --only auth,firestore,hosting \"node --test tests/*.test.mjs\"",
-    "rehearse:clean": "npm run build && firebase emulators:exec --project demo-val-care-beta --only auth,firestore,hosting \"node scripts/check-clean-start.mjs\""
+    "rehearse:clean": "npm run build && firebase emulators:exec --project demo-val-care-beta --only auth,firestore,hosting \"node scripts/check-clean-start.mjs\"",
+    "rehearse:access": "npm run build && firebase emulators:exec --project demo-care-access --only auth,firestore \"node tests/access-rehearsal.mjs\""
   },
   "repository": {
     "type": "git",
