@@ -4,7 +4,8 @@
   "description": "Care logbook application – Beta testing",
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "npm run build && firebase emulators:exec --project demo-val-care-beta --only auth,firestore,hosting \"node --test tests/*.test.mjs\""
+    "test": "npm run build && firebase emulators:exec --project demo-val-care-beta --only auth,firestore,hosting \"node --test tests/*.test.mjs\"",
+    "rehearse:clean": "npm run build && firebase emulators:exec --project demo-val-care-beta --only auth,firestore,hosting \"node scripts/check-clean-start.mjs\""
   },
   "repository": {
     "type": "git",
