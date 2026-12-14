@@ -135,10 +135,10 @@ article[data-record]:focus{outline:3px solid #22756d;outline-offset:2px}
 #flagAlert .unread{background:#ffebee;color:#802334}
 #flagAlert .waiting{background:#fff0d5;color:#6b3800}
 #managerResolved article{border-left:4px solid #237257;padding-left:10px}
-</style><header><h2>Val's Care Record</h2>Beta 0.22 · Development candidate</header><aside>Fictional data only. Shared care pilot; not approved for actual care.</aside><main><section id="login"><form id="loginform"><h2>Account sign-in</h2><input name="email" type="email" autocomplete="username" autocapitalize="none" placeholder="Email" required><input name="password" type="password" autocomplete="current-password" placeholder="Password" required><button>Sign in</button></form>
+</style><header><h2>Val's Care Record</h2>Beta 0.23 · Development candidate</header><aside>Fictional data only. Shared care pilot; not approved for actual care.</aside><main><section id="login" hidden><form id="loginform"><h2>Account sign-in</h2><input name="email" type="email" autocomplete="username" autocapitalize="none" placeholder="Email" required><input name="password" type="password" autocomplete="current-password" placeholder="Password" required><button>Sign in</button></form>
 <button type="button" id="forgot" style="margin-top:10px;background:white;color:#234653">Forgot password?</button>
 <p id="resetMessage" role="status"></p>
-<small>Keep this tab open. If you switch apps, return to this tab to continue.</small></section><aside id="connectionWarning" role="alert" hidden>Offline — connection lost. Saving is unavailable until the connection returns.</aside><p id="status" role="status"></p><button id="logout" hidden>Sign out</button></main><main id="shared" hidden></main><div id="app" hidden><details id="adminFold"><summary>Administration</summary><nav id="nav"></nav><main id="view"></main></details></div><script type="module">
+<small>Keep this tab open. If you switch apps, return to this tab to continue.</small></section><aside id="connectionWarning" role="alert" hidden>Offline — connection lost. Saving is unavailable until the connection returns.</aside><p id="status" role="status">Checking your sign-in…</p><button id="logout" hidden>Sign out</button></main><main id="shared" hidden></main><div id="app" hidden><details id="adminFold"><summary>Administration</summary><nav id="nav"></nav><main id="view"></main></details></div><script type="module">
 import {createSignOut} from './sign-out.mjs';
 import {initializeApp,deleteApp} from 'https://www.gstatic.com/firebasejs/13.5.0/firebase-app.js';
 import {getAuth,signInWithCustomToken,signInWithEmailAndPassword,onAuthStateChanged,signOut,setPersistence,browserSessionPersistence,inMemoryPersistence,createUserWithEmailAndPassword,sendPasswordResetEmail,connectAuthEmulator} from 'https://www.gstatic.com/firebasejs/13.5.0/firebase-auth.js';
@@ -1473,10 +1473,13 @@ function openMar(user,role,live,homeDate,register,careReady,useDay,getResolution
  return ()=>{clearInterval(clock);document.removeEventListener('visibilitychange',tick);stop.forEach(fn=>fn());stopPrn();};
 }
 
+let temporarySession=false;
 try {
   await setPersistence(auth, browserSessionPersistence);
 } catch {
   await setPersistence(auth, inMemoryPersistence);
+  temporarySession=true;
+  $('login').querySelector('small').textContent='This browser cannot keep your sign-in if the page reloads. Open in your regular browser before signing in.';
 }
 
 let timedOut=false;
@@ -1611,6 +1614,7 @@ onAuthStateChanged(auth, async user => {
   $('app').hidden = true;
   $('nav').replaceChildren();
   $('login').hidden = !!user;
+  if(temporarySession)$('login').querySelector('small').setAttribute('role','alert');
   $('logout').hidden = !user;
   if (!user) {
     status(timedOut?'Signed out after inactivity. Please sign in again.':'Sign in to access the fictional beta.');
