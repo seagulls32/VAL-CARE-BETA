@@ -29,8 +29,8 @@
     <h2>How a daily backup would work</h2>
     <ol>
       <li><strong>Collect.</strong> A read-only service account reads the selected Firestore collections, including care entries and medication history.</li>
-      <li><strong>Encrypt.</strong> The backup service encrypts the snapshot before uploading it to the private Drive folder. The owner keeps a separate copy of the recovery key.</li>
-      <li><strong>Verify.</strong> The service downloads the new file, compares it with the encrypted original and decrypts it. Only after those checks pass can it move matching backups older than 14 days to the bin.</li>
+      <li><strong>Encrypt.</strong> The backup service uses the owner’s public key to encrypt the snapshot before uploading it. The owner keeps the private key separately for recovery.</li>
+      <li><strong>Verify.</strong> The service downloads the new file, compares it byte for byte with the encrypted original and moves matching backups older than 14 days to the bin only if the copies match. The owner tests decryption separately.</li>
     </ol>
     <h2>What recovery requires</h2>
     <p>The owner needs both the encrypted file and the matching key. Losing every copy of the key makes the archive unreadable. The recovery tool checks records in an isolated test database. Firebase sign-in accounts and website releases need separate recovery arrangements.</p>
