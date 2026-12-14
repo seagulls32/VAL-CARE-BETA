@@ -1,5 +1,6 @@
 // Offline build for the local emulator suite. Never output to a hosting directory.
 import {readFile} from 'node:fs/promises';
+import {authenticatorPrompt} from './challenge.mjs';
 import {accessPage} from '../live/access-page.mjs';
 
 export const projectId='demo-spark-care';
@@ -60,6 +61,22 @@ export async function rehearsalPage(){
   replace('demo-care-access',projectId);
   replace(/<header>.*?<\/aside>/,'<header><h2>Care records · Practice</h2></header><aside>Fictional data only. Sign in again after ten minutes. Online sign-out ends access on all devices.</aside>');
   replace('const trustedBackend=true;', 'const trustedBackend=false;');
+  replace('import {initializeAuth,','import {getMultiFactorResolver,TotpMultiFactorGenerator,initializeAuth,');
+  replace('else await signInWithEmailAndPassword(auth, form.email.value, form.password.value);',`else {
+      try {
+        await signInWithEmailAndPassword(auth, form.email.value, form.password.value);
+      } catch(error) {
+        form.reset();
+        if(error.code!=='auth/multi-factor-auth-required')throw error;
+        const resolveChallenge=${authenticatorPrompt.toString()};
+        try {
+          await resolveChallenge(getMultiFactorResolver(auth,error),TotpMultiFactorGenerator);
+        } catch {
+          status('Verification incomplete. Please sign in again.');
+          return;
+        }
+      }
+    }`);
   replace('import {getFirestore,','import {updateDoc,getFirestore,');
   replace('let previousIdleUid;',`let previousIdleUid, hardStop, warning, expiry=0;
   const enforceExpiry=()=>{
