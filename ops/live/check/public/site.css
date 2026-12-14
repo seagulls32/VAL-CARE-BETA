@@ -1,0 +1,6 @@
+body{background:#edf3f5;color:#214652;font:1.1rem/1.5 system-ui;margin:0;padding:6vh 5vw}main{background:white;max-width:30rem;margin:auto;border-top:6px solid #19756d;border-radius:12px;padding:1.4rem}h1{font-size:1.6rem;line-height:1.2}strong{color:#176a63}
+label,input,button{display:block;font:inherit}
+input,button{box-sizing:border-box;width:100%;padding:.65rem;border:1px solid #57747b;border-radius:.5rem;margin:.25rem 0 1rem}
+button{background:#12655e;color:white;font-weight:bold}
+:focus-visible{outline:3px solid #2056ba;outline-offset:2px}
+p{font-size:1rem}

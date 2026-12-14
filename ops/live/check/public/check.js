@@ -1,0 +1,41 @@
+'use strict';
+const form = document.querySelector('form');
+const [email, password, button] = form.elements;
+const message = document.querySelector('[role=status]');
+const options = {cache:'no-store', credentials:'omit', redirect:'error'};
+async function prepare() {
+  if (!/^https:\/\/care-records-live--signin-[a-z0-9-]+\.web\.app$/.test(location.origin)) return;
+  const response = await fetch('/__/firebase/init.json', options);
+  if (!response.ok) return;
+  const {apiKey, projectId} = await response.json();
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(apiKey));
+  const hash = Array.from(new Uint8Array(digest), byte=>byte.toString(16).padStart(2,'0')).join('');
+  if (projectId !== 'care-records-live' ||
+      hash !== 'cc62e6e57f630f3bda82e1bfb4f9f057ae96c8ac58d867e2326f220c637f2c70') return;
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (button.disabled) return;
+    button.disabled = true;
+    message.textContent = 'Checking…';
+    try {
+      const body = JSON.stringify({email:email.value.trim(),password:password.value,returnSecureToken:true});
+      form.reset();
+      form.hidden = true;
+      const result = await fetch('https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key='+encodeURIComponent(apiKey), {
+        ...options, method:'POST', headers:{'Content-Type':'application/json'}, body,
+        signal:AbortSignal.timeout(20000)
+      });
+      if (!result.ok || !(await result.json()).idToken) throw Error();
+      message.textContent = 'Sign-in successful. No session saved. Close this tab.';
+    } catch {
+      message.textContent = 'Sign-in could not be confirmed. Close this tab and report the result without sharing your password.';
+    }
+  };
+  window.addEventListener('pagehide',()=>form.reset());
+  message.textContent = '';
+  form.hidden = false;
+  return true;
+}
+prepare().catch(()=>false).then(ok=>{
+  if (!ok) message.textContent = 'Site check failed. Close this tab.';
+});
