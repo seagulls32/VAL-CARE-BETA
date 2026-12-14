@@ -1,0 +1,12 @@
+# Initial Firestore isolation
+
+Status on 14 December 2026 — prepared and tested locally. No hosted project or database verified. This directory is intentionally outside the beta deployment configuration.
+
+1. Use a new, dedicated Firebase project under the intended owner, with two-step verification and recovery access. Record the exact project ID privately. Stop if it is val-care-beta, an existing project, attached to unexpected billing or owned by the wrong account.
+2. Check project IAM including inherited roles, groups and service accounts. Restrict access to necessary administrators. Firestore client rules do not limit privileged IAM or Admin SDK access. Do not reuse beta deployment credentials or issue downloadable keys.
+3. Confirm the required data location before creation. For UK use, London (europe-west2) is a candidate for Firestore. Location is permanent for that database and does not govern every Firebase service. Confirm suitability and any costs first.
+4. Create the Standard edition default Firestore database in Native mode with production rules. Never select test mode. Verify the published rules are equivalent to the deny-all file here. Check no documents or users exist. Do not import any beta data.
+5. Check unauthenticated and authenticated denials in the rules simulator, including nested history paths. Record project ID, database ID, location, effective permissions, rules and verification date in a private release log. If anything differs, stop and investigate before connecting any app.
+6. Keep the initial block in place until the access design and remaining RELEASE-V24.md checks are complete. Configure production hosting separately. Never deploy the root beta config or browser build to the new project.
+
+The automated isolation test uses a disposable emulator and fictional records only. It cannot verify a hosted deployment.
