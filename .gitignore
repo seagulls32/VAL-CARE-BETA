@@ -10,3 +10,7 @@ firestore-debug.log
 val-care-*token.json
 val-care-credentials.json
 client_secret_*.json
+
+# Local, isolated hosting preparation
+ops/live/web.local.json
+ops/live/locked-site/

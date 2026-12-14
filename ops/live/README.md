@@ -10,3 +10,7 @@ Status on 14 December 2026 — prepared and tested locally. No hosted project or
 6. Keep the initial block in place until the access design and remaining RELEASE-V24.md checks are complete. Configure production hosting separately. Never deploy the root beta config or browser build to the new project.
 
 The automated isolation test uses a disposable emulator and fictional records only. It cannot verify a hosted deployment.
+
+## Separate closed hosting build
+
+Place only the registered Firebase web configuration object as JSON in the ignored web.local.json beside prepare.mjs. The fingerprint pins the registration supplied by the owner. Run `node ops/live/prepare.mjs` from the repository root. This checks the supplied values locally, without proving the project is reachable or the caller has access. The output deliberately contains no application, scripts, credentials, SDK or forms. No production deployment is wired into the preview workflow. The separate hosting config contains no database rules target. Never use the repository root hosting build for this project.
