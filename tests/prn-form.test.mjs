@@ -10,7 +10,7 @@ test('phone PRN review uses hours, catches mixed units and blocks inconsistent o
  page.setDefaultTimeout(4000);
  const html=await readFile('index.html','utf8');
  await page.setContent(html.split('</style>')[0]+'</style><main id="shared"><section></section></main>');
- const code=html.slice(html.indexOf('function openPrn('),html.indexOf('function openMar('));
+ const code=html.slice(html.indexOf('let receiptTimer;'),html.indexOf('function openShared('))+html.slice(html.indexOf('function openPrn('),html.indexOf('function openMar('));
  await page.addScriptTag({content:code+`
  const ownerUid='test',idleExpired=false,db={},E=String,collection=(_,name)=>name;
  const doc=()=>({}),serverTimestamp=()=>null;

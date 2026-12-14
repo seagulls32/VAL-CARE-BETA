@@ -650,6 +650,7 @@ test('four role browser access to fictional shared care records',async()=>{
      await page.locator('#marOutcome button').click();
      await oldRow.locator('details').waitFor({state:'attached'});
      assert.equal(await oldRow.locator('[data-dose],[data-correct]').count(),0);
+     assert.match(await oldRow.locator('.outcome').textContent(),/Recorded by/);
      const recorded=await getDoc(doc(dbFor(owner),'marOutcomes',legacy.id));
      assert.equal(recorded.data().actor,localId);
      assert.equal(recorded.data().status,'Refused');
@@ -1066,8 +1067,11 @@ test('owner schedules two daily times for exactly seven shared dates',async()=>{
   assert.equal(await med.inputValue(),'2035-12-13');
   await page.locator('#sharedMar .dateNotice').getByText(/Future date/).waitFor();
   const form=page.locator('#scheduleForm');
+  assert.match(await page.locator('#careSync').textContent(),/last synced.*UK/);
+  assert.ok(await form.isHidden());
+  await page.locator('#scheduleFold summary').click();
   const messages=[];
-  page.on('dialog',d=>{messages.push(d.message());return d.accept();});
+  page.on('dialog',d=>{messages.push(d.message());return d.accept(d.type()==='prompt'?'Training complete':undefined);});
   await form.locator('[name=name]').fill('Fictional double');
   await form.locator('[name=dose]').fill('Test unit');
   await form.locator('[name=days]').fill('7');
@@ -1083,6 +1087,8 @@ test('owner schedules two daily times for exactly seven shared dates',async()=>{
   const rows=group.locator('article');
   await rows.nth(1).waitFor();
   assert.match(messages.at(-1),/14 fictional doses/);
+  await page.locator('#saveReceipt').getByText('Schedule saved').waitFor();
+  assert.ok(await form.isHidden());
   assert.equal(await group.locator('h4').count(),1);
   assert.deepEqual(await rows.locator('time').allTextContents(),['09:00','18:43']);
   assert.equal(await group.locator('[data-dose]').count(),2);
@@ -1111,6 +1117,13 @@ test('owner schedules two daily times for exactly seven shared dates',async()=>{
   assert.equal(await group.locator('aside').count(),1);
   assert.equal(await group.locator('article:focus time').textContent(),'18:43');
   assert.ok(await group.locator('[data-stop]').last().isHidden());
+  const noon=page.locator('#marRows article').filter({hasText:'Different'});
+  await noon.locator('.doseManagement summary').click();
+  await noon.locator('[data-stop]').click();
+  await page.locator('#saveReceipt').getByText('Dose discontinued').waitFor();
+  assert.match(messages.at(-1),/only this dose.*12:00/s);
+  await page.locator('#dashAlerts button').filter({hasText:/Fictional double.*12:00/}).waitFor({state:'detached'});
+  assert.equal(await page.locator('#dashAlerts button').filter({hasText:/Fictional double/}).count(),2);
   await rows.last().locator('[data-dose]').click();
   assert.match(await page.locator('#marOutcome h3').textContent(),/18:43/);
   await home.fill('2035-12-21');
