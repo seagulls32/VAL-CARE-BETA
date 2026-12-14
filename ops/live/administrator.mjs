@@ -68,7 +68,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
       async (url, body) => {
         const response = await fetch(url, {
           method: body ? 'POST' : 'GET', redirect: 'error',
-          headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+          headers: { 'x-goog-user-project': project, Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
           body: JSON.stringify(body), signal: AbortSignal.timeout(30000)
         });
         check(response.ok, new URL(url).hostname + ' HTTP ' + response.status);
