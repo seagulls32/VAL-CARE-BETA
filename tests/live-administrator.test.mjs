@@ -20,7 +20,7 @@ function fixture(users = [user]) {
       if (url.endsWith('/documents/users?pageSize=2')) return state;
       assert.ok(url.endsWith('/documents:commit'));
       state.writes++;
-      const [write] = body.writes;
+      const [write] = structuredClone(body.writes);
       assert.equal(body.writes.length, 1);
       assert.deepEqual(write.currentDocument, { exists: false });
       assert.equal(write.update.fields.role.stringValue, 'Administrator');
