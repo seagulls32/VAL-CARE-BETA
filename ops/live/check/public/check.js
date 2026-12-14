@@ -15,6 +15,7 @@ async function prepare() {
   form.onsubmit = async event => {
     event.preventDefault();
     if (button.disabled) return;
+    const verify = event.submitter?.id === 'verify';
     button.disabled = true;
     message.textContent = 'Checking…';
     try {
@@ -25,7 +26,24 @@ async function prepare() {
         ...options, method:'POST', headers:{'Content-Type':'application/json'}, body,
         signal:AbortSignal.timeout(20000)
       });
-      if (!result.ok || !(await result.json()).idToken) throw Error();
+      if (!result.ok) throw Error();
+      const {idToken} = await result.json();
+      if (!idToken) throw Error();
+      if (verify) {
+        message.textContent = 'Requesting your verification email…';
+        try {
+          const sent = await fetch('https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key='+encodeURIComponent(apiKey), {
+            ...options, method:'POST', headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({requestType:'VERIFY_EMAIL',idToken}),
+            signal:AbortSignal.timeout(20000)
+          });
+          if (!sent.ok) throw Error();
+          message.textContent = 'Verification email requested. Close this tab and check your inbox and spam folder. Keep the link private.';
+        } catch {
+          message.textContent = 'Sign-in successful. Email request unconfirmed. Check your inbox before trying again.';
+        }
+        return;
+      }
       message.textContent = 'Sign-in successful. No session saved. Close this tab.';
     } catch {
       message.textContent = 'Sign-in could not be confirmed. Close this tab and report the result without sharing your password.';

@@ -13,6 +13,7 @@ test('isolated mobile preview fails closed and keeps no Firebase session',async 
   const page=await browser.newPage({viewport:{width:360,height:720}});
   const origin='https://care-records-live--signin-xyz.web.app';
   const key='fictional';
+  const messages=[];
   let projectId='wrong', calls=0;
   await page.route('**/*',async route=>{
     const request=route.request();
@@ -20,6 +21,10 @@ test('isolated mobile preview fails closed and keeps no Firebase session',async 
     if(url.origin==='https://identitytoolkit.googleapis.com'){
       const cors={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Headers':'content-type'};
       if(request.method()==='OPTIONS')return route.fulfill({headers:cors,status:204});
+      if(url.pathname==='/v1/accounts:sendOobCode'){
+        messages.push(request.postDataJSON());
+        return route.fulfill({headers:cors,status:messages.length===1?200:400,json:{}});
+      }
       calls++;
       const good=request.postDataJSON().password==='fictional-password';
       return route.fulfill({headers:cors,status:good?200:400,json:good?{idToken:'fictional-token'}:{}});
@@ -42,10 +47,22 @@ test('isolated mobile preview fails closed and keeps no Firebase session',async 
     await page.getByLabel('Email').fill('fiction@example.invalid');
     await page.getByLabel('Password').fill(password);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-    await page.getByRole('button').click();
+    await page.getByRole('button',{name:'Check sign-in only'}).click();
     await page.getByText(outcome).waitFor();
     assert.equal(await page.getByLabel('Password').inputValue(),'');
     assert.equal(await page.evaluate(()=>localStorage.length+sessionStorage.length),0);
   }
   assert.equal(calls,2);
+  assert.equal(messages.length,0);
+  for(const [password,outcome,count] of [['incorrect',/could not be confirmed/,0],['fictional-password',/Verification email requested/,1],['fictional-password',/Email request unconfirmed/,2]]){
+    await page.goto(origin);
+    await page.getByLabel('Email').fill('fiction@example.invalid');
+    await page.getByLabel('Password').fill(password);
+    await page.getByRole('button',{name:'Send verification email'}).click();
+    await page.getByText(outcome).waitFor();
+    assert.equal(messages.length,count);
+    if(count)assert.deepEqual(messages.at(-1),{requestType:'VERIFY_EMAIL',idToken:'fictional-token'});
+    assert.equal(await page.getByLabel('Password').inputValue(),'');
+    assert.equal(await page.evaluate(()=>localStorage.length+sessionStorage.length),0);
+  }
 });
