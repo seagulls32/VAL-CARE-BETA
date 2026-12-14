@@ -100,7 +100,8 @@ summary:focus-visible{outline:3px solid #ae6600;outline-offset:-3px}
 #view:empty{display:none}
 #dashAlerts:has(button),#prnAlert:has(button){display:grid;gap:8px;background:none;border:0;padding:0}
 .reviewLink{width:100%;text-align:left;white-space:normal;overflow-wrap:anywhere;background:#fff0ee;color:#84232d;border-left:4px solid currentColor}
-#prnAlert .reviewLink{background:#fff0d5;color:#683700}
+#dashAlerts .previous strong{color:#734100}
+#dashAlerts .previous .reviewLink,#prnAlert .reviewLink{background:#fff0d5;color:#683700}
 .reviewLink span{display:block;margin-top:5px;text-decoration:underline}
 article[data-record]:focus{outline:3px solid #22756d;outline-offset:2px}
 #shared #marCorrection input[type=radio]{width:20px;height:20px;margin:0 8px 0 0;vertical-align:middle}
@@ -1186,7 +1187,28 @@ function openMar(user,role,live,homeDate,register,careReady,useDay,getResolution
    warnings.push({id:x.id,date:x.date,title:x.name+' · '+uk(x.date)+' '+x.due+' · '+(o?.status||'overdue'),action});
   }
   scheduledCount=warnings.length;reviewTotals();
-  linksFor($('dashAlerts'),warnings,panel);
+  const box=$('dashAlerts');
+  if(!warnings.length){box.replaceChildren();return;}
+  const groups=[
+   ['today','Today',warnings.filter(x=>x.date===current)],
+   ['previous','Previous days',warnings.filter(x=>x.date<current)],
+   ['future','Later dates',warnings.filter(x=>x.date>current)]
+  ];
+  if(!box.querySelector('.today')){
+   box.replaceChildren(...groups.map(([name])=>{
+    const group=document.createElement('div');
+    group.className=name;
+    group.append(document.createElement('strong'),document.createElement('div'));
+    return group;
+   }));
+  }
+  for(const [name,label,items] of groups){
+   const group=box.querySelector('.'+name);
+   group.hidden=name==='future'&&!items.length;
+   const title=label+' · '+items.length+' outstanding';
+   if(group.firstChild.textContent!==title)group.firstChild.textContent=title;
+   linksFor(group.lastChild,items,panel);
+  }
  }
  register(dashboard,selectDay);
  let updateDue=()=>{};

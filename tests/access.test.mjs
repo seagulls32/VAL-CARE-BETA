@@ -1021,8 +1021,9 @@ test('phone and tablet handover preserves drafts and shows a saved observation o
   await page.locator('#sharedMarFold > summary').tap();
   await page.clock.fastForward(130000);
   await page.locator('#dashAlerts button').filter({hasText:'Fictional clock test'}).filter({hasText:/overdue/}).waitFor();
+  assert.match(await page.locator('#dashAlerts .today strong').innerText(),/Today · [1-9]\d* outstanding/);
   assert.ok(await outcome.isHidden());
-  await page.locator('#jumpMar').tap();
+  await page.locator('#dashAlerts .today button').filter({hasText:'Fictional clock test'}).tap();
   await outcome.getByText(/OVERDUE/).waitFor();
  }finally{await browser.close();}
 });
@@ -1104,7 +1105,7 @@ test('owner schedules two daily times for exactly seven shared dates',async()=>{
   for(const [due,instructions] of [['09:00','Test only'],['12:00','Different'],['18:43','Test only']]){
    await addDoc(collection(dbFor(owner),'marSchedules'),{name:'Fictional double',date:'2025-04-02',dose:'Test unit',due,instructions});
   }
-  await page.locator('#dashAlerts button').filter({hasText:/Fictional double.*18:43/}).click();
+  await page.locator('#dashAlerts .previous button').filter({hasText:/Fictional double.*18:43/}).click();
   await rows.nth(1).waitFor();
   assert.equal(await rows.count(),2);
   assert.equal(await group.locator('aside').count(),1);
