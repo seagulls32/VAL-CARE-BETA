@@ -282,6 +282,22 @@ test('strict rules bind each login to the approved email and authenticator',asyn
     await assertFails(notes(approved));
     await assertFails(getDocsFromServer(collection(approved,'marSchedules')));
     await seed('access/'+uid,grant);
+    const login=Math.floor(Date.now()/1000);
+    const actor=session({auth_time:login});
+    const path='inviteRequests/'+uid;
+    const invite=(db,patch={})=>setDoc(doc(db,path),{actor:uid,name:'Practice',email:'cover@example.invalid',
+      role:'Carer',createdAt:serverTimestamp(),login,factorId,...patch});
+    await assertFails(invite(session({auth_time:login,email_verified:false})));
+    await assertFails(invite(session({auth_time:login},{sign_in_second_factor:'sms'})));
+    for(const patch of [{actor:'other'},{factorId:'other'},{login:0},{email},{fullLog:true},{role:'Owner'}])
+      await assertFails(invite(actor,patch));
+    if(role==='Care Manager'||role==='Administrator'){
+      if(role==='Care Manager')await assertFails(invite(actor,{role:'Family'}));
+      await invite(actor,{role:role==='Administrator'?'Family':'Carer'});
+      await getDocFromServer(doc(actor,path));
+      await assertFails(invite(actor,{email:'replacement@example.invalid'}));
+      await assertFails(getDocsFromServer(collection(actor,'inviteRequests')));
+    }else await assertFails(invite(actor));
     if(role==='Family'){
       await seed('marSchedules/strict',{name:'Practice only',date:'2026-01-01',due:'10:00',dose:'Practice dose'});
       await assertFails(setDoc(doc(approved,'marOutcomes/strict'),{actor:uid,createdAt:serverTimestamp(),status:'Given',actual:'10:00',notes:''}));

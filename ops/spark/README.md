@@ -31,3 +31,11 @@ Administrators can invite each role. Care Managers can invite and suspend carers
 The dashboard tests check panel visibility and role options. A separate phone-sized test mounts the account endpoint on loopback with emulated Auth and Firestore, simulated token verification, simulated enrolled factors and a mail stub. It cannot establish delivery or real MFA setup.
 
 Before live use, a trusted runtime must serve POST /api/accounts over HTTPS using accountEndpoint(accountService(auth, db)) from server/accounts.mjs with the correct Firebase Admin instances. Keep credentials off the client and public registration disabled. Static Hosting alone cannot run this service. No live runtime has been configured. First-time authenticator enrolment still needs to be connected to the invitation journey. Verify delivery, enrolment, fresh login, access and suspension together before release.
+
+## Private invitation queue experiment
+
+Only the strict demo rules accept inviteRequests/{senderUid}. The client can submit one immutable request and check its own slot. A request alone creates no login, profile or access. The dashboard still uses the test endpoint. No trigger is installed.
+
+A possible replacement is an owner-authorised private Apps Script timer with no public web endpoint. At five-minute intervals 288 polls per day would consume 288 URL fetches for a single request per empty poll. The consumer quota of 90 minutes of trigger execution per day allows an average of 18.75 seconds per run before other triggers. Check actual usage and latency. See https://developers.google.com/apps-script/guides/services/quotas
+
+Before connecting the panel, test permissions and account creation in a separate fictional project. Recheck sender privileges, login cutoff, factor and request age before processing and again before creating a pending profile. Use a transactional claim and server-generated unique account ID. Never adopt an existing login by email. Keep ambiguous failures closed for reconciliation. Only advance the queue after recording the outcome. Verify the automatic password email, resend, suspension, first MFA activation and recovery. No production credentials or care data belong in this experiment.

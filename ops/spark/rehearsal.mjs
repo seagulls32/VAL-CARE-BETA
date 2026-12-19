@@ -51,6 +51,22 @@ service cloud.firestore {
     function activeMember() { return approved() && grant().fullLog == true; }
     function writer() { return activeMember() && role() != 'Family'; }
     function supervisor() { return activeMember() && role() in ['Administrator','Care Manager']; }
+    // One immutable outstanding request per supervisor. Never a record grant.
+    ${passwordOnlyDemo?'':`match /inviteRequests/{uid} {
+      function validInvitation(d) {
+        return d.keys().hasOnly(['actor','name','email','role','createdAt','login','factorId'])
+          && d.actor == uid && d.createdAt == request.time
+          && d.login == request.auth.token.auth_time && d.factorId == grant().factorId
+          && d.name is string && d.name.size() > 0 && d.name.size() <= 100
+          && d.email is string && d.email.size() <= 254
+          && d.email.matches('[a-z0-9_+.-]+@[a-z0-9.-]+[.][a-z]+')
+          && d.email != request.auth.token.email.lower()
+          && (d.role == 'Carer' || (role() == 'Administrator'
+            && d.role in ['Administrator','Care Manager','Family']));
+      }
+      allow create: if supervisor() && uid == request.auth.uid && validInvitation(request.resource.data);
+      allow get: if supervisor() && uid == request.auth.uid;
+    }`}
     match /access/{uid} {
       allow get: if approved() && request.auth.uid == uid;
       allow update: if approved() && request.auth.uid == uid
