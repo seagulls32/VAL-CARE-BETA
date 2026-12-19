@@ -1,0 +1,83 @@
+// Private time trigger only. Isolated test project, never production.
+function pollInvites(){
+  const project='demo-spark-care';
+  const key=PropertiesService.getScriptProperties().getProperty('TEST_WEB_KEY');
+  if(!key)throw Error('Test configuration missing');
+  const api='https://identitytoolkit.googleapis.com/v1/';
+  const accounts=api+'projects/'+project+'/accounts';
+  function call(url,data,privileged=true){
+    const options={followRedirects:false,muteHttpExceptions:true,
+      headers:privileged?{Authorization:'Bearer '+ScriptApp.getOAuthToken()}:{}};
+    if(data)Object.assign(options,{method:'post',contentType:'application/json',payload:JSON.stringify(data)});
+    const r=UrlFetchApp.fetch(url,options);
+    if(r.getResponseCode()!==200)throw Error('Request failed');
+    return JSON.parse(r.getContentText());
+  }
+  const root='projects/'+project+'/databases/(default)/documents';
+  const db=(path,data)=>call('https://firestore.googleapis.com/v1/'+root+path,data);
+  const jobs=db('/inviteRequests?pageSize=20');
+  for(const job of jobs.documents||[]){
+    if(job.fields?.state)continue;
+    try{
+      processInvite(root,job,db,uid=>call(accounts+':lookup',{localId:[uid]}).users[0],
+        email=>call(accounts,{email,emailVerified:false,password:Utilities.getUuid()+Utilities.getUuid()+'Aa1!'}).localId,
+        email=>call(api+'accounts:sendOobCode?key='+encodeURIComponent(key),{requestType:'PASSWORD_RESET',email},false));
+    }catch{console.warn('Check invitation status privately.')}
+  }
+}
+
+function processInvite(root,job,db,lookup,create,send){
+  const check=ok=>{if(!ok)throw Error('Invitation denied')};
+  const uid=job.name.split('/').pop(),f=job.fields;
+  const str=stringValue=>({stringValue});
+  const email=f.email.stringValue,role=f.role.stringValue,name=f.name.stringValue;
+  const login=Number(f.login.integerValue)*1000,created=Date.parse(f.createdAt.timestampValue);
+  check(/^[A-Za-z0-9_-]{1,128}$/.test(uid)&&job.name===root+'/inviteRequests/'+uid&&job.updateTime&&
+    !f.state&&uid===f.actor.stringValue&&name.trim()&&name.length<=100&&
+    email.length<=254&&/^[a-z0-9_+.-]+@[a-z0-9.-]+[.][a-z]+$/.test(email)&&
+    login<=created&&created-login<600000);
+  function change(version,state){
+    return {update:{name:job.name,fields:{state:str(state)}},updateMask:{fieldPaths:['state']},
+      currentDocument:{updateTime:version}};
+  }
+  function commit(body){
+    const result=db(':commit',body);
+    check(result.writeResults.length===body.writes.length);
+    return result.writeResults[0].updateTime;
+  }
+  function authorised(version,state,extra=[]){
+    const user=lookup(uid),factor=user.mfaInfo?.[0];
+    check(user.localId===uid&&!user.disabled&&user.emailVerified===true&&user.email.toLowerCase()!==email&&
+      user.mfaInfo.length===1&&factor.totpInfo&&factor.mfaEnrollmentId&&factor.mfaEnrollmentId===f.factorId.stringValue&&
+      Number(user.validSince||0)*1000<=login);
+    const transaction=db(':beginTransaction',{}).transaction;
+    check(transaction);
+    try{
+      const docs=db(':batchGet',{transaction,documents:['users','access'].map(path=>root+'/'+path+'/'+uid)});
+      const read=path=>docs.find(d=>d.found?.name===root+'/'+path+'/'+uid).found.fields;
+      const p=read('users'),g=read('access'),r=p.role.stringValue;
+      check(p.active.booleanValue===true&&p.email.stringValue===user.email&&g.uid.stringValue===uid&&
+        g.email.stringValue===user.email&&g.factorId.stringValue===factor.mfaEnrollmentId&&
+        g.fullLog.booleanValue===true&&g.role.stringValue===r&&Date.parse(g.revokedAt.timestampValue)<login&&
+        ((r==='Administrator'&&['Administrator','Care Manager','Carer','Family'].includes(role))||
+          (r==='Care Manager'&&role==='Carer'))&&created<=Date.now()&&Date.now()-login<600000);
+      return commit({transaction,writes:[change(version,state),...extra]});
+    }catch(e){try{db(':rollback',{transaction})}catch{}throw e}
+  }
+  // Claim before external effects. Never replay a claimed or ambiguous job.
+  const claimed=authorised(job.updateTime,'claimed');
+  check(claimed);
+  const id=create(email);
+  check(typeof id==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(id)&&id!==uid);
+  const add=(path,fields)=>({update:{name:root+'/'+path+'/'+id,fields},currentDocument:{exists:false}});
+  const profile=add('users',{name:str(name.trim()),email:str(email),role:str(role),createdBy:str(uid),
+    active:{booleanValue:true},pending:{booleanValue:true}});
+  profile.updateTransforms=[{fieldPath:'createdAt',setToServerValue:'REQUEST_TIME'}];
+  const pending=authorised(claimed,'mailPending',[profile,add('displayNames',{name:str(name.trim())})]);
+  check(pending);
+  send(email);
+  commit({writes:[
+    add('inviteReceipts',{actor:str(uid),state:str('mailRequested'),requestedAt:f.createdAt}),
+    {delete:job.name,currentDocument:{updateTime:pending}}
+  ]});
+}
