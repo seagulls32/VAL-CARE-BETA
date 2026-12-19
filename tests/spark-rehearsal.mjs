@@ -80,6 +80,7 @@ test('Spark carer and administrator handover, account separation, suspension and
     await page.locator('#quick').waitFor();
   }
   await login(page);
+  assert.deepEqual(await page.locator('#accountPanel select option').allTextContents(),['Carer', 'Care Manager', 'Family', 'Administrator']);
   await page.locator('#quick').getByText('Write').click();
   const note='Fictional practice entry';
   await page.locator('#sharedEdit textarea[name=notes]').fill(note);
@@ -112,6 +113,7 @@ test('Spark carer and administrator handover, account separation, suspension and
   phone.on('pageerror',e=>errors.push(e.message));
   await phone.goto(page.url());
   await login(phone,staffEmail,staffPassword);
+  assert.deepEqual(await phone.locator('#accountPanel select option').allTextContents(),[]);
   await phone.getByText('Care records · Practice').waitFor();
   await phone.getByText(/Signed in as Carer/).waitFor();
   assert.equal(await phone.locator('#gp').count(),0);
@@ -144,6 +146,7 @@ test('Spark carer and administrator handover, account separation, suspension and
     await view.locator('[name=password]').fill(password);
     await view.locator('#loginform button').click();
     await view.locator('#jumpDrink').waitFor();
+    assert.deepEqual(await view.locator('#accountPanel select option').allTextContents(),[]);
     await view.locator('#marRows [data-record="practice"]').waitFor({state:'attached'});
     assert.equal(await view.locator('[data-dose],[data-correct]').count(),0);
     readers.push({view,id});
@@ -184,6 +187,7 @@ test('Spark carer and administrator handover, account separation, suspension and
   manager.on('pageerror',e=>errors.push(e.message));
   await manager.goto(origin);
   await login(manager,managerEmail,managerPassword);
+  assert.deepEqual(await manager.locator('#accountPanel select option').allTextContents(),['Carer']);
   await manager.getByText(/Signed in as Care Manager/).waitFor();
   await manager.locator('#flagAlert .unread').first().click();
   await manager.locator('#management article').filter({hasText:handover}).getByText('Mark as read').click();

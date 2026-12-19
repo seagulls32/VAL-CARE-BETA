@@ -1,3 +1,4 @@
+import {accountPanel} from './accounts.mjs';
 // Offline build for the local emulator suite. Never output to a hosting directory.
 import {readFile} from 'node:fs/promises';
 import {authenticatorPrompt} from './challenge.mjs';
@@ -76,7 +77,9 @@ export async function rehearsalPage(){
   replace('</style>', '#quick button:nth-child(n){flex:1 1 0}#quick{flex-wrap:nowrap}#quick button:last-child{background:#11695f}</style>');
   // Exclude team provisioning and shift listeners from the practice build.
   replace(/function openTeam[\s\S]*?function closeShared/, 'function closeShared');
-  replace('openTeam(user,role,live);','');
+  replace('openTeam(user,role,live);',`(${accountPanel.toString()})({root:panel,user,role,request:careRequest,
+    send:email=>sendPasswordResetEmail(auth,email),live});`);
+  replace("fetch('/api/care'", "fetch('/api/accounts'");
   replace('Signed in as ${E(role)}. Earlier records are separate.', 'Signed in as ${E(role)}. Fictional records only.');
 
   replace('const trustedBackend=true;', 'const trustedBackend=false;');
@@ -129,6 +132,10 @@ export async function rehearsalPage(){
       if(current()&&!idleExpired)status('One minute left. Save your work now. Sign in again when time runs out.');
     },Math.max(0,expiry-Date.now()-60000));
     status('Checking account access…');
+    if(claims.firebase?.sign_in_second_factor==='totp'){
+      await careRequest(user,'activate');
+      if(!current())return;
+    }
     let opened=false,grantRole,profileRole;
     const refuse=()=>{if(current()&&!idleExpired)lockAndSignOut();};
     const show=()=>{
