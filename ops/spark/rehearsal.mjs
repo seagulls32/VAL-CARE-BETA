@@ -1,4 +1,4 @@
-import {accountPanel} from './accounts.mjs';
+import {accountPanel,invitationQueue} from './accounts.mjs';
 // Offline build for the local emulator suite. Never output to a hosting directory.
 import {readFile} from 'node:fs/promises';
 import {authenticatorPrompt} from './challenge.mjs';
@@ -94,6 +94,7 @@ export async function rehearsalPage(){
   // Exclude team provisioning and shift listeners from the practice build.
   replace(/function openTeam[\s\S]*?function closeShared/, 'function closeShared');
   replace('openTeam(user,role,live);',`(${accountPanel.toString()})({root:panel,user,role,request:careRequest,
+    queue:(${invitationQueue.toString()})(user,doc(db,'inviteRequests',user.uid),{getDocFromServer,runTransaction,serverTimestamp},live),
     send:email=>sendPasswordResetEmail(auth,email),live});`);
   replace("fetch('/api/care'", "fetch('/api/accounts'");
   replace('Signed in as ${E(role)}. Earlier records are separate.', 'Signed in as ${E(role)}. Fictional records only.');

@@ -1,4 +1,4 @@
-export function accountPanel({root,user,role,request,send,live}){
+export function accountPanel({root,user,role,request,send,live,queue}){
   if(!['Administrator','Care Manager'].includes(role))return;
   const box=document.createElement('details');
   box.className='fold';
@@ -43,19 +43,67 @@ export function accountPanel({root,user,role,request,send,live}){
       list.append(row);
     }
   }
-  box.ontoggle=()=>{if(box.open)run(async()=>{await refresh();message.textContent=''})};
+  const add=form.querySelector('button');
+  async function checkQueue(){
+    add.disabled=true;
+    const job=await queue();
+    if(!current())return;
+    add.disabled=!!job;
+    if(!job){message.textContent='No invitation waiting. Check the user list before resending.';return}
+    const expired=Date.now()>=job.login*1000+600000;
+    const state=job.state==='mailPending'?'Setup email unconfirmed. Check with the administrator.':
+      expired?'Invitation needs attention. Contact the administrator.':
+      job.state==='claimed'?'Creating login…':'Invitation waiting for processing.';
+    message.textContent=job.email+' · '+state;
+  }
+  if(queue){
+    add.disabled=true;
+    const control=(label,action)=>{
+      const b=document.createElement('button');b.type='button';b.textContent=label;
+      b.onclick=()=>run(action);box.insertBefore(b,list);
+    };
+    control('Check invitation',checkQueue);
+    control('Show users',async()=>{await refresh();message.textContent='User list updated.'});
+  }
+  box.ontoggle=()=>{if(box.open)run(queue?checkQueue:async()=>{await refresh();message.textContent=''})};
   form.onsubmit=e=>e.preventDefault();
   form.querySelector('button').onclick=()=>{
     if(!form.reportValidity())return;
     const input=Object.fromEntries(new FormData(form));
     if(!confirm('Invite '+input.email+' as '+input.role+' with full care and medication history?'))return;
     run(async()=>{
+      if(queue){
+        add.disabled=true;
+        await queue(input);
+        if(!current())return;
+        form.reset();
+        message.textContent='Invitation waiting for processing. Check invitation before adding another user.';
+        return;
+      }
       await request(user,'invite',input);
       if(!current())return;
       form.reset();
       let result='Login created. Use Resend setup email if no message arrives.';
       try{await send(input.email);result='Login created. Password setup email requested.'}catch{}
       await refresh();message.textContent=result;
+    });
+  };
+}
+
+// Inject the SDK so the same adapter runs under the strict emulator rules.
+export function invitationQueue(user,ref,{getDocFromServer,runTransaction,serverTimestamp},live){
+  return async input=>{
+    if(!input)return (await getDocFromServer(ref)).data();
+    const {claims}=await user.getIdTokenResult();
+    const factorId=claims.firebase?.second_factor_identifier;
+    if(!factorId||claims.firebase.sign_in_second_factor!=='totp'||!claims.email_verified)
+      throw Error('Fresh two-step login required');
+    const name=input.name.trim(),email=input.email.trim().toLowerCase();
+    if(!name||!email)throw Error('Missing details');
+    return runTransaction(ref.firestore,async tx=>{
+      if((await tx.get(ref)).exists()||!live())throw Error('Unable to queue');
+      tx.set(ref,{actor:user.uid,name,email,role:input.role,createdAt:serverTimestamp(),
+        login:claims.auth_time,factorId});
     });
   };
 }

@@ -34,7 +34,7 @@ Before live use, a trusted runtime must serve POST /api/accounts over HTTPS usin
 
 ## Private invitation queue experiment
 
-Only the strict demo rules accept inviteRequests/{senderUid}. The client can submit one immutable request and check its own slot. A request alone creates no login, profile or access. The dashboard still uses the test endpoint. No trigger is installed.
+Only the strict demo rules accept inviteRequests/{senderUid}. The client can submit one immutable request and check its own slot. A request alone creates no login, profile or access. Add user writes the queue using a Firestore transaction. Check invitation reads the server. List, suspension and activation still depend on the test endpoint. No trigger is installed.
 
 A possible replacement is an owner-authorised private Apps Script timer with no public web endpoint. At five-minute intervals 288 polls per day would consume 288 URL fetches for a single request per empty poll. The consumer quota of 90 minutes of trigger execution per day allows an average of 18.75 seconds per run before other triggers. Check actual usage and latency. See https://developers.google.com/apps-script/guides/services/quotas
 
@@ -46,4 +46,4 @@ The private Apps Script source in timer/ is pinned to an emulator project ID. No
 
 The local test runs processInvite with Firestore and Authentication emulators. Sender Auth lookup is simulated. The Apps Script network adapter, OAuth permissions, timer execution, delivery and real factor setup remain unverified. Firestore REST batch reads use the transaction in the request body. The worker checks the sender's current enrolled factor and permissions twice. The ten-minute window runs from login, so requests near expiry may time out before polling.
 
-After a successful password email request the worker writes a private receipt and frees the sender slot atomically. No access grant is written. An interrupted creation can leave a login without a profile. A mail failure can leave a pending profile. Claimed and mailPending jobs stay blocked for reconciliation to avoid duplicate accounts or mail. Expired or invalid requests also need handling before rollout. The timer is isolated from the dashboard's existing account endpoint.
+After a successful password email request the worker writes a private receipt and frees the sender slot atomically. No access grant is written. An interrupted creation can leave a login without a profile. A mail failure can leave a pending profile. Claimed and mailPending jobs stay blocked for reconciliation to avoid duplicate accounts or mail. Expired or invalid requests also need handling before rollout. The phone test connects the panel to the adapter through Playwright with simulated claims. The timer is exercised separately.

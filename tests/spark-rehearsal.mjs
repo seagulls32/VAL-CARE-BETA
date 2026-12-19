@@ -1,3 +1,4 @@
+import {accountPanel,invitationQueue} from '../ops/spark/accounts.mjs';
 import {setupPage} from '../ops/spark/setup-page.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -6,7 +7,7 @@ import {readFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {chromium} from 'playwright-core';
 import {initializeTestEnvironment,assertFails} from '@firebase/rules-unit-testing';
-import {doc,getDocFromServer,setDoc,updateDoc,serverTimestamp,Timestamp,collection,getDocsFromServer} from 'firebase/firestore';
+import {runTransaction,doc,getDocFromServer,setDoc,updateDoc,serverTimestamp,Timestamp,collection,getDocsFromServer} from 'firebase/firestore';
 import {rehearsalPage,rehearsalRules,projectId} from '../ops/spark/rehearsal.mjs';
 
 test('Spark carer and administrator handover, account separation, suspension and expiry',async t=>{
@@ -319,4 +320,47 @@ test('strict rules bind each login to the approved email and authenticator',asyn
     await seed('users/'+uid,{active:false,role});
     await assertFails(notes(changed));
   }
+});
+
+test('phone invitation form submits once under strict rules and reports stalled mail',async t=>{
+  assert.equal(process.env.FIRESTORE_EMULATOR_HOST,'127.0.0.1:8080');
+  const env=await initializeTestEnvironment({projectId,firestore:{rules:await rehearsalRules()}});
+  t.after(()=>env.cleanup());
+  const uid=randomUUID(),role='Care Manager',email=uid+'@example.invalid',factorId=randomUUID();
+  const claims={aud:projectId,email,email_verified:true,auth_time:Math.floor(Date.now()/1000),
+    firebase:{sign_in_provider:'password',sign_in_second_factor:'totp',second_factor_identifier:factorId}};
+  const db=env.authenticatedContext(uid,claims).firestore(),path='inviteRequests/'+uid;
+  const seed=(key,value)=>env.withSecurityRulesDisabled(ctx=>setDoc(doc(ctx.firestore(),key),value));
+  await seed('users/'+uid,{role,email,active:true});
+  await seed('access/'+uid,{role,email,uid,factorId,fullLog:true,revokedAt:Timestamp.fromMillis(0)});
+  const queue=invitationQueue({uid,getIdTokenResult:async()=>({claims})},doc(db,path),
+    {getDocFromServer,runTransaction,serverTimestamp},()=>true);
+  const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined});
+  t.after(()=>browser.close());
+  const page=await browser.newPage({viewport:{width:360,height:740}});
+  page.setDefaultTimeout(6000);
+  await page.exposeFunction('submitInvitation',async input=>{
+    const job=await queue(input);
+    return job&&{email:job.email,state:job.state,login:job.login};
+  });
+  await page.setContent(`<main></main><script>
+    (${accountPanel.toString()})({root:document.querySelector('main'),role:'Care Manager',
+      live:()=>true,queue:window.submitInvitation});
+  </script>`);
+  page.on('dialog',d=>d.accept());
+  await page.locator('summary').click();
+  await page.getByLabel('Name').fill('Practice');
+  await page.getByLabel('Email').fill('Cover@example.invalid');
+  const add=page.getByText('Add user',{exact:true});
+  await add.click();
+  await page.getByText(/Invitation waiting/).waitFor();
+  assert.ok(await add.isDisabled());
+  const job=await queue();
+  assert.equal(job.email,'cover@example.invalid');
+  assert.equal(job.role,'Carer');
+  await assert.rejects(queue({...job,email:'second@example.invalid'}));
+  await seed(path,{...job,state:'mailPending'});
+  await page.getByText('Check invitation',{exact:true}).click();
+  await page.getByText(/Setup email unconfirmed/).waitFor();
+  assert.ok(await add.isDisabled());
 });
