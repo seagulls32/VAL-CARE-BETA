@@ -42,3 +42,22 @@ test('atomic role approval preserves prior profile and forces a fresh login',asy
   assert.equal(grant.updateTransforms[0].fieldPath,'revokedAt');
  }
 });
+
+test('owner shortcut only approves an existing self-created administrator matching Cloud Shell',async()=>{
+ for(const mode of ['missing','wrong','cancel','ok']){
+  const profile={...existing,fields:{...existing.fields,createdBy:{stringValue:mode==='wrong'?'another':uid}}};
+  const replies=[{name,type:'FIRESTORE_NATIVE',locationId:'europe-west2'},
+   {users:[{localId:uid,email,emailVerified:true,mfaInfo:[{totpInfo:{},mfaEnrollmentId:'example'}]}]},
+   {documents:mode==='missing'?[]:[profile]},{}];
+  let prompts=0,writes=0;
+  await approve(project,true,q=>{prompts++;assert.match(q,/Type YES/);return mode==='cancel'?'no':'Yes '},
+   async(url,body)=>{
+    if(!body)return replies.shift();
+    writes++;
+    assert.equal(body.writes[2].update.fields.role.stringValue,'Administrator');
+    return {writeResults:[{},{},{}]};
+   },email);
+  assert.equal(prompts,['cancel','ok'].includes(mode)?1:0);
+  assert.equal(writes,mode==='ok'?1:0);
+ }
+});

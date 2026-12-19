@@ -14,12 +14,14 @@ const create=(name,fields,time)=>({
   update:{name:root+'/documents/'+name,fields},currentDocument:{exists:false},
   ...(time?{updateTransforms:[{fieldPath:time,setToServerValue:'REQUEST_TIME'}]}:{})
 });
-export async function approve(selected,apply,ask,request){
+export async function approve(selected,apply,ask,request,ownerEmail=null){
   if(selected!==project||typeof apply!=='boolean')throw Error();
-  const email=(await ask('Verified login email: ')).trim().toLowerCase();
-  if(!email.includes('@')||email!==(await ask('Repeat email: ')).trim().toLowerCase())throw Error();
-  const role=await ask('Role (Administrator, Care Manager, Carer or Family): ');
-  if(!roles.includes(role))throw Error();
+  const owner=ownerEmail!==null;
+  const email=(owner?ownerEmail:await ask('Verified login email: ')).trim().toLowerCase();
+  if(!email.includes('@')||(!owner&&email!==(await ask('Repeat email: ')).trim().toLowerCase()))
+    return 'Check the email. No changes.';
+  const role=owner?'Administrator':(await ask('Role (Administrator, Care Manager, Carer or Family): ')).trim();
+  if(!roles.includes(role))return 'Unknown role. No changes.';
   const db=await request(base);
   if(db.name!==root||db.locationId!=='europe-west2'||db.type!=='FIRESTORE_NATIVE')throw Error();
   const accounts=await request(lookup);
@@ -33,6 +35,8 @@ export async function approve(selected,apply,ask,request){
   const profiles=await request(base+'/documents/users?pageSize=20');
   if(profiles.nextPageToken)throw Error();
   const existing=profiles.documents?.find(d=>d.name===root+'/documents/users/'+uid);
+  if(owner&&(!existing||existing.fields?.createdBy?.stringValue!==uid))
+    return 'Original administrator profile not found. No changes.';
   if(existing&&(existing.fields.active?.booleanValue!==true||existing.fields.role?.stringValue!==role||
     existing.fields.email?.stringValue!==user.email||!existing.updateTime))
     return 'Existing account suspended or details differ. No changes.';
@@ -43,7 +47,9 @@ export async function approve(selected,apply,ask,request){
   if(!apply)return 'Verified login eligible for review. No changes.';
   const name=existing?.fields.name?.stringValue??(await ask('Display name: ')).trim();
   if(!name||name.length>100)throw Error();
-  if(await ask('Confirm identity and authority for '+role+' access to ALL care and medication history. Type APPROVE: ')!=='APPROVE')
+  const prompt=owner?'Approve the existing Cloud Shell administrator for full care and medication history? Type YES: ':
+    'Confirm identity and authority for '+role+' access to ALL care and medication history. Type APPROVE: ';
+  if((await ask(prompt)).trim().toUpperCase()!==(owner?'YES':'APPROVE'))
     return 'Cancelled. No changes.';
   const writes=[
     existing?{update:{name:existing.name,fields:{name:str(name)}},updateMask:{fieldPaths:['name']},
@@ -60,17 +66,20 @@ export async function approve(selected,apply,ask,request){
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
   const ui=createInterface({input:process.stdin,output:process.stdout});
   const cloud=(...args)=>execFileSync('gcloud',args,{encoding:'utf8',stdio:['ignore','pipe','ignore']}).trim();
+  let stage='Cloud Shell',code='';
   try{
-    if(!process.stdin.isTTY||process.argv.length>3||!['--approve',undefined].includes(process.argv[2]))throw Error();
+    if(!process.stdin.isTTY||process.argv.length>3||!['--approve','--approve-owner',undefined].includes(process.argv[2]))throw Error();
     const token=cloud('auth','print-access-token');
-    console.log(await approve(cloud('config','get-value','project'),process.argv[2]==='--approve',q=>ui.question(q),
+    const account=process.argv[2]==='--approve-owner'?cloud('config','get-value','account'):null;
+    console.log(await approve(cloud('config','get-value','project'),!!process.argv[2],q=>ui.question(q),
       async(url,body)=>{
+        stage=body?'saving approval':url===base?'database':url===lookup?'login':url.includes('/documents/users')?'profile':'access';
         const res=await fetch(url,{method:body?'POST':'GET',redirect:'error',signal:AbortSignal.timeout(15000),
           headers:{Authorization:'Bearer '+token,'Content-Type':'application/json','x-goog-user-project':project},
           body:JSON.stringify(body)});
-        if(!res.ok)throw Error();
+        if(!res.ok){code=' HTTP '+res.status;throw Error()}
         return res.json();
-      }));
-  }catch{console.error('Unable to confirm. Check login, profile and grant before retrying.');process.exitCode=1}
+      },account));
+  }catch{console.error('Stopped during '+stage+code+'. '+(stage==='saving approval'?'Save unconfirmed.':'No changes.'));process.exitCode=1}
   finally{ui.close()}
 }
