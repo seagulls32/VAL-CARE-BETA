@@ -47,6 +47,9 @@ test('isolated mobile preview fails closed and keeps no Firebase session',async 
     await page.getByLabel('Email',{exact:true}).fill('fiction@example.invalid');
     await page.getByLabel('Password').fill(password);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await page.locator('input[type=password]').press('Enter');
+    await page.locator('form').evaluate(form=>form.requestSubmit());
+    assert.equal(await page.locator('form button:visible').count(),2);
     await page.getByRole('button',{name:'Check sign-in only'}).click();
     await page.getByText(outcome).waitFor();
     assert.equal(await page.getByLabel('Password').inputValue(),'');

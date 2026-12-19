@@ -24,10 +24,12 @@ async function prepare(){
   const hash=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
   if(projectId!=='care-records-live'||hash!=='cc62e6e57f630f3bda82e1bfb4f9f057ae96c8ac58d867e2326f220c637f2c70')throw Error();
   const auth=initializeAuth(initializeApp({apiKey,projectId}),{persistence:inMemoryPersistence});
-  form.onsubmit=async event=>{
-    event.preventDefault();
-    if(form.hidden)return;
-    const setup=event.submitter?.id==='start';
+  // Password managers can submit immediately after filling the fields.
+  form.onsubmit = event => event.preventDefault();
+  form.onclick = async event => {
+    const action = event.target.closest('button');
+    if (!action || action.disabled || form.hidden || !form.reportValidity()) return;
+    const setup=action.id==='start';
     form.hidden=true;
     progress.textContent='Checking your sign-in…';
     try{

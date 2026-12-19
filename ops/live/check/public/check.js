@@ -12,11 +12,14 @@ async function prepare() {
   const hash = Array.from(new Uint8Array(digest), byte=>byte.toString(16).padStart(2,'0')).join('');
   if (projectId !== 'care-records-live' ||
       hash !== 'cc62e6e57f630f3bda82e1bfb4f9f057ae96c8ac58d867e2326f220c637f2c70') return;
-  form.onsubmit = async event => {
-    event.preventDefault();
+  // Password managers can submit immediately after filling the fields.
+  form.onsubmit = event => event.preventDefault();
+  form.onclick = async event => {
+    const action = event.target.closest('button');
+    if (!action || action.disabled || form.hidden || !form.reportValidity()) return;
     if (button.disabled) return;
-    const verify = event.submitter?.id === 'verify';
-    const change = event.submitter?.id === 'change';
+    const verify = action.id === 'verify';
+    const change = action.id === 'change';
     const newEmail = document.querySelector('#destination').value.trim().toLowerCase();
     if (change) {
       if (!/^[a-z0-9.]+@gmail\.com$/.test(newEmail) ||

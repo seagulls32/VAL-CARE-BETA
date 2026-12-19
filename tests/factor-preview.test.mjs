@@ -53,6 +53,9 @@ test('preview uses Firebase SDK for explicit enrolment and fresh MFA sign-in onl
     await page.goto(origin);
     await page.getByLabel('Care account email').fill(email);
     await page.getByLabel('Care app password').fill('fictional');
+    await page.locator('input[type=password]').press('Enter');
+    await page.locator('form').evaluate(form=>form.requestSubmit());
+    assert.equal(await page.locator('form button:visible').count(),2);
     await page.getByRole('button',{name,exact:true}).click();
   }
   await login('Check two-step sign-in');

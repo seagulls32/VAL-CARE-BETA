@@ -4,6 +4,7 @@
 <meta name="robots" content="noindex,nofollow">
 <title>Care records | Authenticator</title>
 <style>
+[hidden]{display:none!important}
 body{background:#edf3f5;color:#214652;font:1rem/1.5 system-ui;margin:0;padding:5vw}
 main{max-width:26rem;margin:auto;border-top:6px solid #19756d;border-radius:12px;background:white;padding:20px}
 h1{font-size:1.5rem;line-height:1.2}strong{color:#176a63}
@@ -19,8 +20,8 @@ dialog::backdrop{background:#102732aa}dialog{overflow-wrap:anywhere}
 <form hidden method="post">
 <label>Care account email<input type="email" required autocomplete="username" autocapitalize="none"></label>
 <label>Care app password<input type="password" required autocomplete="current-password"></label>
-<button>Check two-step sign-in</button>
-<button id="start">Set up authenticator</button>
+<button type="button">Check two-step sign-in</button>
+<button type="button" id="start">Set up authenticator</button>
 </form>
 <button id="again" hidden>Start a fresh sign-in</button>
 </main>
