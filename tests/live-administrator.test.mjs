@@ -58,3 +58,33 @@ test('require readback', async () => {
   state.drop = true;
   await assert.rejects(state.run(), /profile state/);
 });
+
+test('verified change updates only email once and rejects inactive or unverified accounts', async () => {
+  const login = {...user,email:'example@gmail.com',emailVerified:true};
+  const state = fixture([{...user,email:'example@yahoo.co.uk'}]);
+  await state.run();
+  const doc = state.documents[0];
+  doc.updateTime = new Date().toISOString();
+  let writes = 0;
+  const run = () => setup(project,fingerprint,'--sync-email',async (url,body)=>{
+    if(url.endsWith('(default)'))return {name:'projects/'+project+'/databases/(default)',locationId:'europe-west2',type:'FIRESTORE_NATIVE'};
+    if(url.includes('accounts:batchGet'))return {users:[login]};
+    if(!body)return state;
+    writes++;
+    assert.deepEqual(body.writes,[{
+      update:{name:doc.name,fields:{email:{stringValue:login.email}}},
+      updateMask:{fieldPaths:['email']},currentDocument:{updateTime:doc.updateTime}
+    }]);
+    doc.fields.email={stringValue:login.email};
+  });
+  login.emailVerified=false;
+  await assert.rejects(run());
+  login.emailVerified=true;
+  doc.fields.active.booleanValue=false;
+  await assert.rejects(run());
+  doc.fields.active.booleanValue=true;
+  assert.equal(writes,0);
+  await run();
+  await run();
+  assert.equal(writes,1);
+});
