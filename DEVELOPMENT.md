@@ -207,3 +207,11 @@ Use fictional accounts and fictional prescriptions in an isolated environment. R
 - Family — verify read-only access and no stale records following sign-out or suspension. Supervisor — verify the original, reason and correction remain visible.
 
 A handover lists only the selected day's shared records. It cannot establish that all care was recorded. The last drink reflects a positive recorded fluid volume. The browser uses UK time. Automatic backup work remains parked.
+
+### Team and rota development rehearsal
+
+Use fictional accounts in the beta emulators. The owner and active Care Manager can open Team and shift rota. Managers can create Carer accounts through the beta registration flow and suspend carers. Only the owner can reinstate a suspended account. Check the email carefully before confirming. A password setup request does not prove delivery or ownership. The beta uses client provisioning and cannot establish that the supplied profile belongs to the intended recruit. Keep production registration closed.
+
+Enter both UK dates for overnight cover. The editor rejects ambiguous or missing UK clock-change times and shifts longer than 24 elapsed hours. It checks the displayed rota for overlaps. Concurrent edits to the same shift require the current revision and archive the old one. Two separate simultaneous bookings can still overlap. Recheck cover after changes. Suspensions flag assignments for cover and preserve previous entries. Carers can see their own shifts. Family accounts cannot see the rota. Assignments do not control record access.
+
+Before release, review trusted provisioning, account audit history, team scope, conflict enforcement, the rota and history backup/restore paths, and mobile testing. These demo features are excluded from the separate Spark access rehearsal and the live project.

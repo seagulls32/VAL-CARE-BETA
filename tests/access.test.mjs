@@ -446,6 +446,7 @@ test('four role browser access to fictional shared care records',async()=>{
     await page.getByText('Signed in as '+role+'. Earlier records are separate.',{exact:true}).waitFor();
   assert.equal(await page.locator('#shared .fold[open]').count(),0);
     assert.equal(await page.locator('#sharedFormFold').count(),role==='Family'?0:1);
+    assert.equal(await page.locator('#team').count(),['Care Manager','Carer'].includes(role)?1:0);
     assert.equal(await page.locator('#ownerActivity').count(),0);
     await page.locator('#sharedDate').waitFor();
     for(const selector of ['#management','#gp','#reviewTotals']){
@@ -1168,4 +1169,84 @@ test('supervisor acknowledgements are immutable and linked to one handover versi
  const dose=await addDoc(collection(dbFor(owner),'marSchedules'),{name:'Test review',date:'2025-01-01',due:'10:00',dose:'Training only'});
  await setDoc(doc(dbFor('carer'),'marOutcomes',dose.id),{actor:'carer',status:'Omitted',actual:'10:00',createdAt:serverTimestamp(),notes:'Test'});
  await assertSucceeds(setDoc(doc(dbFor('manager'),'marReviews',dose.id+'_original'),{actor:'manager',status:'Omitted',version:'original',target:dose.id,reason:'Test',createdAt:serverTimestamp()}));
+});
+
+test('manager can add only carers, plan cover and suspend without deleting history',async()=>{
+  const db=dbFor('manager'), uid='abcdefghij1234567890abcdefgh';
+  const profile={role:'Carer',name:'Practice',email:'practice@example.invalid',active:true,createdAt:serverTimestamp(),createdBy:'manager'};
+  for(const role of ['Administrator','Family','Care Manager'])
+    await assertFails(setDoc(doc(db,'users',uid),{...profile,role}));
+  await runTransaction(db,async tx=>{
+    tx.set(doc(db,'users',uid),profile);
+    tx.set(doc(db,'displayNames',uid),{name:profile.name});
+  });
+  await assertFails(updateDoc(doc(db,'users',uid),{role:'Administrator'}));
+  const shift={carer:uid,start:new Date('2027-01-10T21:00Z'),end:new Date('2027-01-11T07:00Z'),
+    actor:'manager',at:serverTimestamp(),revision:1,cancelled:false};
+  const r=doc(db,'rota/night');
+  await assertFails(setDoc(r,{...shift,end:shift.start}));
+  await assertFails(setDoc(r,{...shift,carer:'family'}));
+  await setDoc(r,shift);
+  await getDoc(doc(dbFor(uid),'rota/night'));
+  for(const id of ['family','carer','suspended',undefined]){
+    await assertFails(getDoc(doc(dbFor(id),'rota/night')));
+    await assertFails(setDoc(doc(dbFor(id),'rota/extra'),{...shift,actor:id||'none'}));
+  }
+  const suspend={active:false,updatedAt:serverTimestamp(),updatedBy:'manager'};
+  await assertFails(updateDoc(doc(db,'users/admin'),suspend));
+  await updateDoc(doc(db,'users',uid),suspend);
+  await assertFails(getDoc(doc(dbFor(uid),'rota/night')));
+  await assertFails(setDoc(doc(db,'rota/extra'),shift));
+  await assertFails(updateDoc(doc(db,'users',uid),{active:true}));
+  const cover={...shift,carer:'carer',revision:2};
+  await assertFails(setDoc(r,cover));
+  await runTransaction(db,async tx=>{
+    tx.set(doc(r,'history/1'),(await tx.get(r)).data());
+    tx.set(r,cover);
+  });
+  await getDoc(doc(dbFor('carer'),'rota/night'));
+  await assertFails(deleteDoc(doc(r,'history/1')));
+  await assertFails(deleteDoc(r));
+});
+
+test('phone manager recruits, assigns an overnight shift, changes cover and suspends',async()=>{
+ const {chromium}=await import('playwright-core');
+ const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined});
+ try{
+  const email='rota-manager@example.test',password='emulator-only-role-password';
+  const res=await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-key',{
+   method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password})});
+  const {localId}=await res.json();
+  await env.withSecurityRulesDisabled(async ctx=>setDoc(doc(ctx.firestore(),'users',localId),{role:'Care Manager',active:true}));
+  const page=await browser.newPage({viewport:{width:360,height:740}});
+  page.setDefaultTimeout(8000);
+  page.on('dialog',d=>d.accept());
+  page.on('pageerror',e=>console.log(e.message));
+  await page.goto('http://127.0.0.1:5000/?emulator');
+  await page.locator('#loginform input[name=email]').fill(email);
+  await page.locator('#loginform input[name=password]').fill(password);
+  await page.locator('#loginform button').click();
+  await page.locator('#team > summary').click();
+  await page.getByText('Manage carers',{exact:true}).click();
+  await page.locator('#recruit [name=name]').fill('Practice cover');
+  await page.locator('#recruit [name=email]').fill('rota-practice@example.test');
+  await page.locator('#recruit button').click();
+  const recruit=page.locator('#staffList p').filter({hasText:'Practice cover'});
+  await recruit.waitFor();
+  const form=page.locator('#shiftEdit');
+  await form.locator('select').selectOption({label:'Practice cover'});
+  await form.locator('[name=start]').fill('2027-06-01T21:00');
+  await form.locator('[name=end]').fill('2027-06-02T07:00');
+  await page.locator('#shiftSave').click();
+  const row=page.locator('#shiftList section').filter({hasText:'2027-06-01 21:00'});
+  await row.getByText('Practice cover').waitFor();
+  await recruit.locator('button').click();
+  await row.getByText(/Cover needed/).waitFor();
+  await row.getByText('Edit or reassign').click();
+  await form.locator('select').selectOption('carer');
+  await page.locator('#shiftSave').click();
+  await row.getByText('Carer',{exact:true}).waitFor();
+  await row.getByText('Cancel shift').click();
+  await row.getByText('Cancelled',{exact:true}).waitFor();
+ }finally{await browser.close()}
 });

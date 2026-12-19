@@ -24,6 +24,60 @@ service cloud.firestore {
       return owner() || (activeMember() && role() in ['Administrator', 'Care Manager']);
     }
 
+    function planner() {
+      return owner() || (activeMember() && role() == 'Care Manager');
+    }
+    function staffId(uid) {
+      return uid != request.auth.uid && uid != 'KXf54fJkK7OIdUtRZUFQY1RmHQo1';
+    }
+    match /users/{uid} {
+      allow read: if planner() && resource.data.role == 'Carer';
+      allow create: if planner() && staffId(uid) && uid.matches('[A-Za-z0-9]{28}')
+        && request.resource.data.keys().hasOnly(['role','name','email','active','createdAt','createdBy'])
+        && request.resource.data.role == 'Carer' && request.resource.data.active == true
+        && request.resource.data.createdBy == request.auth.uid && request.resource.data.createdAt == request.time
+        && request.resource.data.email is string && request.resource.data.email.size() <= 254
+        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 100;
+      allow update: if planner() && staffId(uid) && resource.data.role == 'Carer'
+        && resource.data.active == true && request.resource.data.active == false
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active','updatedBy','updatedAt'])
+        && request.resource.data.updatedBy == request.auth.uid && request.resource.data.updatedAt == request.time;
+    }
+    match /displayNames/{uid} {
+      allow create: if planner() && staffId(uid)
+        && !exists(/databases/$(database)/documents/users/$(uid))
+        && getAfter(/databases/$(database)/documents/users/$(uid)).data.role == 'Carer'
+        && request.resource.data.keys().hasOnly(['name'])
+        && request.resource.data.name == getAfter(/databases/$(database)/documents/users/$(uid)).data.name;
+    }
+    function shiftReader() {
+      return planner() || (activeMember() && role() == 'Carer' && resource.data.carer == request.auth.uid);
+    }
+    function validShift(s) {
+      return s.keys().hasOnly(['carer','start','end','cancelled','actor','at','revision'])
+        && s.actor == request.auth.uid && s.at == request.time && s.cancelled is bool
+        && s.start is timestamp && s.end is timestamp && s.start < s.end
+        && s.end <= s.start + duration.value(24,'h')
+        && s.carer is string && s.carer.matches('[a-zA-Z0-9_-]+')
+        && (s.cancelled || (get(/databases/$(database)/documents/users/$(s.carer)).data.role == 'Carer'
+          && get(/databases/$(database)/documents/users/$(s.carer)).data.active == true));
+    }
+    match /rota/{shift} {
+      allow read: if shiftReader();
+      allow create: if planner() && validShift(request.resource.data)
+        && request.resource.data.revision == 1 && request.resource.data.cancelled == false;
+      allow update: if planner() && !resource.data.cancelled && validShift(request.resource.data)
+        && request.resource.data.revision == resource.data.revision + 1
+        && (!request.resource.data.cancelled || request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['cancelled','revision','actor','at']))
+        && getAfter(/databases/$(database)/documents/rota/$(shift)/history/$(string(resource.data.revision))).data == resource.data;
+      match /history/{version} {
+        allow read: if planner();
+        allow create: if planner() && request.resource.data == get(/databases/$(database)/documents/rota/$(shift)).data
+          && version == string(request.resource.data.revision)
+          && getAfter(/databases/$(database)/documents/rota/$(shift)).data.revision == request.resource.data.revision + 1;
+      }
+    }
     match /beta/logbook {
       allow read, create, update: if owner();
     }

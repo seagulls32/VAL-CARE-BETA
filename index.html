@@ -158,7 +158,7 @@ article[data-record]:focus{outline:3px solid #22756d;outline-offset:2px}
 import {createSignOut} from './sign-out.mjs';
 import {initializeApp,deleteApp} from 'https://www.gstatic.com/firebasejs/13.5.0/firebase-app.js';
 import {getAuth,signInWithCustomToken,signInWithEmailAndPassword,onAuthStateChanged,signOut,setPersistence,browserSessionPersistence,inMemoryPersistence,createUserWithEmailAndPassword,sendPasswordResetEmail,connectAuthEmulator} from 'https://www.gstatic.com/firebasejs/13.5.0/firebase-auth.js';
-import {getFirestore,setDoc,doc,runTransaction,getDocs,collection,serverTimestamp,addDoc,onSnapshot,getDocFromServer,connectFirestoreEmulator} from 'https://www.gstatic.com/firebasejs/13.5.0/firebase-firestore.js';
+import {getFirestore,query,where,setDoc,doc,runTransaction,getDocs,collection,serverTimestamp,addDoc,onSnapshot,getDocFromServer,connectFirestoreEmulator} from 'https://www.gstatic.com/firebasejs/13.5.0/firebase-firestore.js';
 const localTest = location.hostname === "127.0.0.1" && new URLSearchParams(location.search).has("emulator");
 const app=initializeApp(localTest ? {projectId:"demo-val-care-beta", apiKey:"demo-key"} : {apiKey:'AIzaSyBSNyzaTgEsE4sBdOQ8RJdRQQWWQhbR7lM',authDomain:'val-care-beta.firebaseapp.com',projectId:'val-care-beta',storageBucket:'val-care-beta.firebasestorage.app',messagingSenderId:'1076782930539',appId:'1:1076782930539:web:613477de25cb7a11f46f2e'}),auth=getAuth(app),db=getFirestore(app),ref=doc(db,'beta','logbook');
 if (localTest) {
@@ -264,7 +264,7 @@ const roles=['Administrator','Care Manager','Carer','Family'];
 const ownerUid='KXf54fJkK7OIdUtRZUFQY1RmHQo1';
 let userBusy=false, activeCount=null, stopCount=()=>{};
 async function loadUsers(){const panel=$('usersPanel');if(!panel)return;try{const snap=await getDocs(collection(db,'users'));if(panel!==$('usersPanel'))return;panel.innerHTML=`<h2>User management</h2><p>Account setup pilot. Shared care pilot access follows assigned role.</p><article><b>Owner administrator (your account)</b> · Active · Protected</article>${snap.docs.filter(d=>d.id!==ownerUid).map(d=>{const u=d.data();return `<article><b>${E(u.name)}</b><p>${E(u.email)} · ${E(u.role)} · ${u.active?'Active':'Suspended'}</p><button data-uid="${E(d.id)}" data-active="${!u.active}" class=toggleUser>${u.active?'Suspend':'Reinstate'}</button></article>`}).join('')}<h3>Add test account</h3><form id=newUser><label>Name<input name=name required maxlength=100></label><label>Email<input name=email type=email required></label><label>Role<select name=role>${opt(roles,'Carer')}</select></label><button>Create account and send password setup email</button></form><p id=userStatus role=status></p>`;panel.querySelectorAll('.toggleUser').forEach(b=>b.onclick=()=>toggleUser(b.dataset.uid,b.dataset.active==='true'));$('newUser').onsubmit=createAccount}catch(e){panel.textContent='Unable to load users: '+e.message}}
-async function toggleUser(uid,active){if(!navigator.onLine||idleExpired||userBusy||uid===ownerUid||auth.currentUser?.uid!==ownerUid||!confirm(active?'Reinstate this account?':'Suspend this account?'))return;userBusy=true;try{await runTransaction(db,async tx=>{const r=doc(db,'users',uid),s=await tx.get(r);if(!s.exists())throw Error('Profile missing');tx.update(r,{active,updatedAt:serverTimestamp(),updatedBy:ownerUid})});await loadUsers()}catch(e){status('User update failed: '+e.message)}finally{userBusy=false}}
+async function toggleUser(uid,active){if(!navigator.onLine||idleExpired||userBusy||uid===ownerUid||(auth.currentUser?.uid!==ownerUid&&(active||idleRole!=='Care Manager'||trustedBackend))||!confirm(active?'Reinstate this account?':'Suspend this account?'))return;userBusy=true;try{await runTransaction(db,async tx=>{const r=doc(db,'users',uid),s=await tx.get(r);if(!s.exists())throw Error('Profile missing');tx.update(r,{active,updatedAt:serverTimestamp(),updatedBy:auth.currentUser.uid})});await loadUsers()}catch(e){status('User update failed: '+e.message)}finally{userBusy=false}}
 const trustedBackend=false;
 async function careRequest(user,action,input){
   const token=await user.getIdToken();
@@ -307,14 +307,130 @@ async function trustedAccount(values){
       'Creation unconfirmed. Retry with the same details on this browser or ask the owner to reconcile.');
   }
 }
-async function createAccount(e){e.preventDefault();if(!navigator.onLine||idleExpired||userBusy||auth.currentUser?.uid!==ownerUid)return;const f=e.target,v=Object.fromEntries(new FormData(f));if(!roles.includes(v.role)||!v.name.trim()||!confirm('Create this test account?'))return;userBusy=true;if(trustedBackend){try{await trustedAccount(v)}finally{userBusy=false}return;}let secondary,created,profileSaved=false,emailRequested=false;try{secondary=initializeApp(app.options,'account-'+crypto.randomUUID());const a=getAuth(secondary);if(localTest)connectAuthEmulator(a,'http://127.0.0.1:9099');await setPersistence(a,inMemoryPersistence);const password=crypto.randomUUID()+crypto.randomUUID();created=await createUserWithEmailAndPassword(a,v.email,password);const uid=created.user.uid;await runTransaction(db,async tx=>{const r=doc(db,'users',uid),s=await tx.get(r);if(s.exists())throw Error('Profile already exists');tx.set(r,{name:v.name.trim(),email:v.email,role:v.role,active:true,createdAt:serverTimestamp(),createdBy:ownerUid});tx.set(doc(db,'displayNames',uid),{name:v.name.trim()})});profileSaved=true;await sendPasswordResetEmail(a,v.email);emailRequested=true;await loadUsers();status('Account created; password setup email requested. Shared care access follows assigned role.')}catch(err){status(emailRequested?'Account and profile created; password setup email requested. Refresh the user list before retrying.':profileSaved?'Account and profile created, but password setup email was not confirmed. Do not recreate the account; use the existing account password reset process.':created?'Login created but profile creation was not confirmed. Do not retry registration. Administrator must reconcile the existing login and profile in Firebase.':'Account creation not confirmed. Check Firebase Authentication before retrying.')}finally{if(secondary){try{await signOut(getAuth(secondary));await deleteApp(secondary)}catch{}}userBusy=false}}
+async function createAccount(e){e.preventDefault();
+const recruit=e.target.id==='recruit'&&!trustedBackend&&idleRole==='Care Manager';
+const actor=auth.currentUser?.uid;
+const output=$('teamStatus');
+const report=text=>{if(e.target.id==='recruit'&&output)output.textContent=text;else status(text)};
+if(!navigator.onLine||idleExpired||userBusy||(!recruit&&actor!==ownerUid))return;const f=e.target,v=Object.fromEntries(new FormData(f));if(f.id==='recruit')v.role='Carer';if(!roles.includes(v.role)||!v.name.trim()||!confirm('Create this test account?'))return;userBusy=true;if(trustedBackend){try{await trustedAccount(v)}finally{userBusy=false}return;}let secondary,created,profileSaved=false,emailRequested=false;try{secondary=initializeApp(app.options,'account-'+crypto.randomUUID());const a=getAuth(secondary);if(localTest)connectAuthEmulator(a,'http://127.0.0.1:9099');await setPersistence(a,inMemoryPersistence);const password=crypto.randomUUID()+crypto.randomUUID();created=await createUserWithEmailAndPassword(a,v.email,password);const uid=created.user.uid;await runTransaction(db,async tx=>{const r=doc(db,'users',uid),s=recruit?null:await tx.get(r);if(s?.exists())throw Error('Profile already exists');tx.set(r,{name:v.name.trim(),email:v.email,role:v.role,active:true,createdAt:serverTimestamp(),createdBy:actor});tx.set(doc(db,'displayNames',uid),{name:v.name.trim()})});profileSaved=true;await sendPasswordResetEmail(a,v.email);emailRequested=true;if(f.id==='recruit')f.reset();else await loadUsers();report('Account created; password setup email requested. Shared care access follows assigned role.')}catch(err){report(emailRequested?'Account and profile created; password setup email requested. Refresh the user list before retrying.':profileSaved?'Account and profile created, but password setup email was not confirmed. Do not recreate the account; use the existing account password reset process.':created?'Login created but profile creation was not confirmed. Do not retry registration. Administrator must reconcile the existing login and profile in Firebase.':'Account creation not confirmed. Check Firebase Authentication before retrying.')}finally{if(secondary){try{await signOut(getAuth(secondary));await deleteApp(secondary)}catch{}}userBusy=false}}
 
 
 const categories=['Personal care','Food & drink','Toileting','Health & wellbeing','Mobility','Sleep','Activities & visits','Concerns & handover'];
 const handoverFlag=x=>x.category==='Concerns & handover'||x.flagged===true;
 let stopResolutions=()=>{},stopAcknowledgements=()=>{},stopShared=()=>{}, stopNames=()=>{}, stopMar=()=>{}, sharedEpoch=0;
 let openFolds=new Set();
+let stopTeam=()=>{};
+function openTeam(user,role,live){
+ const planner=user.uid===ownerUid||role==='Care Manager';
+ if(trustedBackend||(!planner&&role!=='Carer'))return;
+ const box=document.createElement('details');
+ box.className='fold';box.id='team';
+ box.innerHTML=`<summary>${planner?'Team and shift rota':'My shifts'}</summary>
+ <p>Fictional shifts · UK time</p>
+ ${planner?`<details><summary>Manage carers</summary>
+ <form id="recruit"><label>Carer name<input name="name" required maxlength="100"></label>
+ <label>Carer email<input name="email" type="email" required maxlength="254"></label>
+ <button>Add test carer</button></form><div id="staffList"></div></details>
+ <form id="shiftEdit"><label>Assign to<select name="carer" required></select></label>
+ <label>Shift starts<input name="start" type="datetime-local" required></label>
+ <label>Shift ends<input name="end" type="datetime-local" required></label>
+ <button id="shiftSave">Add shift</button><button type="reset">Clear</button></form>`:''}
+ <p id="teamStatus" role="status"></p><div id="shiftList">Loading shifts…</div>`;
+ $('sharedSummary').after(box);
+ const staff=new Map(),stops=[],form=$('shiftEdit'),list=$('shiftList');
+ let shifts=[],editing=null,busy=false;
+ const note=text=>{if(live()&&$('teamStatus'))$('teamStatus').textContent=text};
+ const fmt=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/London',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});
+ const local=t=>fmt.format(t).replace(' ','T');
+ function parse(value){
+  const utc=Date.parse(value+'Z');
+  const candidates=[utc,utc-3600000].filter(t=>Number.isFinite(t)&&local(t)===value);
+  if(candidates.length!==1)throw Error();
+  return new Date(candidates[0]);
+ }
+ function draw(){
+  list.replaceChildren();
+  for(const s of shifts){
+   const row=document.createElement('section'),who=staff.get(s.carer);
+   const title=document.createElement('strong');
+   title.textContent=s.cancelled?'Cancelled':planner?(who?.active?'':'Cover needed · ')+(who?.name||'Carer'):'My shift';
+   const time=document.createElement('p');
+   time.textContent=[s.start,s.end].map(t=>local(t.toDate()).replace('T',' ')).join(' – ');
+   row.append(title,time);
+   if(planner&&!s.cancelled){
+    const edit=document.createElement('button'),cancel=document.createElement('button');
+    edit.textContent='Edit or reassign';cancel.textContent='Cancel shift';
+    edit.onclick=()=>{
+     editing=s;form.elements.carer.value=s.carer;
+     for(const key of ['start','end'])form.elements[key].value=local(s[key].toDate());
+     $('shiftSave').textContent='Save shift changes';form.scrollIntoView();
+    };
+    cancel.onclick=()=>{if(confirm('Cancel this shift?'))save(s,true)};
+    row.append(edit,cancel);
+   }
+   list.append(row);
+  }
+  if(!shifts.length)list.textContent='No shifts scheduled.';
+ }
+ async function save(previous,cancelled){
+  if(busy||!live()||idleExpired||!navigator.onLine)return;
+  const carer=cancelled?previous.carer:form.elements.carer.value;
+  let start,end;
+  try{
+   start=cancelled?previous.start.toDate():parse(form.elements.start.value);
+   end=cancelled?previous.end.toDate():parse(form.elements.end.value);
+   if(end<=start||end-start>86400000)throw Error();
+  }catch{return note('Check UK times. Choose an end within 24 hours and avoid ambiguous clock changes.')}
+  if(!cancelled&&shifts.some(s=>!s.cancelled&&s.ref.id!==previous?.ref.id&&s.carer===carer&&s.start.toMillis()<+end&&s.end.toMillis()>+start))
+   return note('This carer already has an overlapping shift.');
+  busy=true;note('Saving shift…');
+  try{
+   const ref=previous?.ref||doc(collection(db,'rota'));
+   await runTransaction(db,async tx=>{
+    if(previous){
+     const old=(await tx.get(ref)).data();
+     if(old.revision!==previous.revision)throw Error();
+     tx.set(doc(ref,'history',String(old.revision)),old);
+    }
+    tx.set(ref,{carer,start,end,cancelled,revision:(previous?.revision||0)+1,actor:user.uid,at:serverTimestamp()});
+   });
+   if(live()){form.reset();note(cancelled?'Shift cancelled.':'Shift saved.')}
+  }catch{note('Shift not confirmed. Check the latest rota before retrying.')}
+  finally{busy=false}
+ }
+ const failed=()=>{if(live()){box.replaceChildren();box.textContent='Rota unavailable. Check with the manager.'}};
+ if(planner){
+  form.onsubmit=e=>{e.preventDefault();save(editing,false)};
+  form.onreset=()=>{editing=null;box.querySelector('#shiftSave').textContent='Add shift'};
+  $('recruit').onsubmit=createAccount;
+  stops.push(onSnapshot(query(collection(db,'users'),where('role','==','Carer')),snap=>{
+   if(!live()||!box.querySelector('#staffList'))return;
+   const select=form.elements.carer,old=select.value;
+   select.replaceChildren(new Option('Choose carer',''));staff.clear();$('staffList').replaceChildren();
+   for(const d of snap.docs){
+    const p=d.data();staff.set(d.id,p);
+    const row=document.createElement('p');row.textContent=(p.name||'Carer')+' · '+(p.email||'')+' ';
+    if(p.active){
+     select.add(new Option(p.name||'Carer',d.id));
+     const b=document.createElement('button');b.textContent='Suspend';
+     b.onclick=()=>toggleUser(d.id,false);row.append(b);
+    }else row.append('Suspended');
+    $('staffList').append(row);
+   }
+   select.value=old;draw();
+  },failed));
+ }
+ const rota=collection(db,'rota');
+ stops.push(onSnapshot(planner?rota:query(rota,where('carer','==',user.uid)),{includeMetadataChanges:true},snap=>{
+  if(!live()||snap.metadata.hasPendingWrites)return;
+  if(snap.metadata.fromCache){shifts=[];list.textContent='Waiting for current rota…';return}
+  shifts=snap.docs.map(d=>({...d.data(),ref:d.ref})).sort((a,b)=>a.start.toMillis()-b.start.toMillis());draw();
+ },failed));
+ stopTeam=()=>stops.forEach(stop=>stop());
+}
+
 function closeShared(){
+ stopTeam();stopTeam=()=>{};
  if(!$('shared').hidden){
   openFolds=new Set([...$('shared').querySelectorAll('.fold[open],#shiftNotes[open]')].map(el=>el.id));
   if($('adminFold').open)openFolds.add('adminFold');
@@ -332,6 +448,7 @@ function openShared(user,role){closeShared();const epoch=sharedEpoch, panel=$('s
 <div id=prnAlert role=status></div>
 ${supervisor?'<details class=fold id=gp><summary>GP summary</summary><label>Period<select id=gpPeriod><option value=week>7 days ending on the record date</option><option value=month>Calendar month of the record date</option></select></label><button id=gpShow>View summary</button><div id=gpOutput></div></details>':''}
 <div id=savedNote role=status></div><div id=sharedForm></div><div id=sharedList></div><section id=sharedMar></section></section>`;const live=()=>epoch===sharedEpoch&&auth.currentUser?.uid===user.uid;let entries=[],serverReady=false,sharedDay=today();
+openTeam(user,role,live);
 let refreshDashboard=()=>{},selectDay;
 function noteDayNotice(){
  const input=$('sharedEdit')?.elements.date;
