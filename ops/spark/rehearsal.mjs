@@ -35,7 +35,7 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
     }
     function activeMember() {
-      return recentLogin() && role() in ['Administrator','Carer']
+      return recentLogin() && role() in ['Administrator','Care Manager','Carer']
         ${passwordOnlyDemo?'':`&& request.auth.token.email is string
         && request.auth.token.email.size() > 0
         && grant().email == request.auth.token.email
@@ -48,7 +48,7 @@ service cloud.firestore {
           grant().revokedAt.toMillis();
     }
     function writer() { return activeMember(); }
-    function supervisor() { return activeMember() && role() == 'Administrator'; }
+    function supervisor() { return activeMember() && role() in ['Administrator','Care Manager']; }
     match /access/{uid} {
       allow get: if activeMember() && request.auth.uid == uid;
       allow update: if activeMember() && request.auth.uid == uid
@@ -73,6 +73,9 @@ export async function rehearsalPage(){
   replace('Sign in to check administrator access.','Sign in for practice.');
   replace(/<header>.*?<\/aside>/,'<header><h2>Care notes · Practice</h2></header><aside>Fictional entries only. Sign in again after ten minutes. Online sign-out closes your sessions on all devices.</aside>');
   replace('</style>', '#quick button:nth-child(n){flex:1 1 0}#quick{flex-wrap:nowrap}#quick button:last-child{background:#11695f}</style>');
+  // Exclude team provisioning and shift listeners from the notes-only build.
+  replace(/function openTeam[\s\S]*?function closeShared/, 'function closeShared');
+  replace('openTeam(user,role,live);','');
   // Remove medicine and report controls together with their listeners.
   replace(/stopMar=openMar[^\n]+/, 'selectDay=date=>{if(!date||!live())return false;useDay(date);return true;};');
   replace(/\$\('sharedMar'\)\.nextElementSibling.id='sharedPrn';/,'');
@@ -149,7 +152,7 @@ export async function rehearsalPage(){
       if(snapshot.metadata.fromCache){if(opened)refuse();return;}
       const grant=snapshot.data();
       if(grant?.uid!==user.uid || !(grant.revokedAt?.toMillis() < expiry-600000))return refuse();
-      if(!['Carer','Administrator'].includes(grant.role)||(opened&&grant.role!==grantRole))return refuse();
+      if(!['Carer','Care Manager','Administrator'].includes(grant.role)||(opened&&grant.role!==grantRole))return refuse();
       grantRole=grant.role;
       show();
     },refuse);
@@ -157,7 +160,7 @@ export async function rehearsalPage(){
       if(!current()||idleExpired)return;
       if(snapshot.metadata.fromCache){if(opened)lockAndSignOut();return;}
       const profile=snapshot.data();
-      if(!profile?.active||(!['Administrator','Carer'].includes(profile.role)||(opened&&profile.role!==profileRole))||Date.now()>=expiry){lockAndSignOut();return;}
+      if(!profile?.active||(!['Administrator','Care Manager','Carer'].includes(profile.role)||(opened&&profile.role!==profileRole))||Date.now()>=expiry){lockAndSignOut();return;}
       profileRole=profile.role;
       show();
     },refuse);

@@ -120,11 +120,37 @@ test('Spark carer and administrator handover, account separation, suspension and
   assert.equal(await phone.locator('#quick').getByText('Admin').count(),0);
   await phone.locator('#quick').getByText('Write').click();
   const handover='Practice only. Afternoon handover completed.';
+  assert.equal(await phone.locator('#team').count(),0);
   await phone.locator('#sharedEdit textarea[name=notes]').fill(handover);
+  await phone.locator('#sharedEdit [name=flagged]').check();
   await phone.getByRole('button',{name:'Save entry',exact:true}).click();
   await page.locator('#sharedList').getByText(handover,{exact:true}).waitFor();
   const added=(await list(admin)).docs.find(d=>d.data().notes===handover);
   assert.equal(added.data().actor,staff);
+  await assertFails(setDoc(doc(staffDb,'handoverReads',added.id),{actor:staff,createdAt:serverTimestamp()}));
+  const managerEmail=randomUUID()+'@example.invalid',managerPassword=randomUUID();
+  const registration=await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-key',{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:managerEmail,password:managerPassword})});
+  assert.ok(registration.ok);
+  const {localId:managerId}=await registration.json();
+  await seed('users/'+managerId,{role:'Care Manager',active:true});
+  await seed('access/'+managerId,{uid:managerId,role:'Care Manager',revokedAt:Timestamp.fromMillis(0)});
+  const manager=await browser.newPage({viewport:{width:360,height:740}});
+  manager.setDefaultTimeout(7000);
+  manager.on('pageerror',e=>errors.push(e.message));
+  await manager.goto(origin);
+  await login(manager,managerEmail,managerPassword);
+  await manager.getByText(/Signed in as Care Manager/).waitFor();
+  await manager.locator('#flagAlert .unread').first().click();
+  await manager.locator('#management article').filter({hasText:handover}).getByText('Mark as read').click();
+  await manager.locator('#flagAlert .waiting').click();
+  await manager.locator('#management [data-draft]').fill('Practice follow-up complete');
+  await manager.locator('#management [data-resolve]').click();
+  await page.locator('#managerResolved').getByText(/Practice follow-up complete/).waitFor({state:'attached'});
+  const resolution=await getDocFromServer(doc(staffDb,'handoverResolutions',added.id));
+  assert.equal(resolution.data().actor,managerId);
+  await manager.close();
+
   assert.ok(await phone.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   if(process.env.PRACTICE_CAPTURE){
     await phone.evaluate(()=>window.scrollTo(0,0));
@@ -175,7 +201,7 @@ test('strict rules bind each login to the approved email and authenticator',asyn
   assert.equal(process.env.FIRESTORE_EMULATOR_HOST,'127.0.0.1:8080');
   const env=await initializeTestEnvironment({projectId,firestore:{rules:await rehearsalRules()}});
   t.after(()=>env.cleanup());
-  for(const role of ['Administrator','Carer']){
+  for(const role of ['Administrator','Care Manager','Carer']){
     const uid=randomUUID(),email=uid+'@example.invalid',factorId=randomUUID();
     const seed=(path,value)=>env.withSecurityRulesDisabled(ctx=>setDoc(doc(ctx.firestore(),path),value));
     const session=(claims={},factor={})=>env.authenticatedContext(uid,{
