@@ -40,6 +40,10 @@ test('preview uses Firebase SDK for explicit enrolment and fresh MFA sign-in onl
     const send=json=>route.fulfill({headers:cors,json});
     if(path.endsWith('accounts:signInWithPassword'))return send(enrolled?{mfaPendingCredential:'pending',mfaInfo:[info]}:credentials());
     if(path.endsWith('accounts:sendOobCode')){
+      if(req.postDataJSON().requestType==='PASSWORD_RESET'){
+        assert.equal(req.postDataJSON().email,email);
+        return send({email});
+      }
       assert.equal(req.postDataJSON().requestType,'VERIFY_EMAIL');
       return send({email});
     }
@@ -53,6 +57,17 @@ test('preview uses Firebase SDK for explicit enrolment and fresh MFA sign-in onl
   });
   await page.goto('https://care-records-live.web.app');
   await page.getByText(/Site check failed/).waitFor();
+  await page.goto(origin);
+  await page.getByLabel('Care account email').fill(email);
+  await page.getByText('Need another password setup email?').click();
+  page.once('dialog',dialog=>dialog.dismiss());
+  await page.locator('#passwordLink').click();
+  assert.deepEqual(calls,[]);
+  page.once('dialog',dialog=>dialog.accept());
+  await page.locator('#passwordLink').click();
+  await page.getByText(/If the account exists/).waitFor();
+  assert.equal(calls.length,1);
+  assert.ok(calls.pop().endsWith('accounts:sendOobCode'));
   async function login(name){
     await page.goto(origin);
     await page.getByLabel('Care account email').fill(email);
@@ -66,7 +81,7 @@ test('preview uses Firebase SDK for explicit enrolment and fresh MFA sign-in onl
   await page.getByText(/choose Verify email first/).waitFor();
   assert.ok(!calls.some(x=>x.includes('sendOobCode')||x.includes('mfaEnrollment')));
   await login('Verify email');
-  await page.getByText(/Check your inbox/).waitFor();
+  await page.locator('#progress').filter({hasText:/Check your inbox/}).waitFor();
   verified=true;
   await login('Verify email');
   await page.getByText(/Email already verified/).waitFor();

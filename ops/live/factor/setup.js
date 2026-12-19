@@ -1,6 +1,6 @@
 import {initializeApp} from './firebase-app.js';
 import {initializeAuth,inMemoryPersistence,signInWithEmailAndPassword,
-  multiFactor,TotpMultiFactorGenerator,signOut,getMultiFactorResolver,sendEmailVerification} from './firebase-auth.js';
+  multiFactor,TotpMultiFactorGenerator,signOut,getMultiFactorResolver,sendEmailVerification,sendPasswordResetEmail} from './firebase-auth.js';
 import {enrolAuthenticator} from './enrol.js';
 import {authenticatorPrompt} from './challenge.js';
 
@@ -24,17 +24,34 @@ async function prepare(){
   const hash=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
   if(projectId!=='care-records-live'||hash!=='cc62e6e57f630f3bda82e1bfb4f9f057ae96c8ac58d867e2326f220c637f2c70')throw Error();
   const auth=initializeAuth(initializeApp({apiKey,projectId}),{persistence:inMemoryPersistence});
+  const email=form.querySelector('input[type=email]'),password=form.querySelector('input[type=password]');
   // Password managers can submit immediately after filling the fields.
   form.onsubmit = event => event.preventDefault();
   form.onclick = async event => {
     const action = event.target.closest('button');
-    if (!action || action.disabled || form.hidden || !form.reportValidity()) return;
+    if (!action || action.disabled || form.hidden) return;
+    if(action.id==='passwordLink'){
+      if(!email.reportValidity()||!confirm('Request a private password link for this care account?'))return;
+      const address=email.value.trim();
+      form.reset();
+      form.hidden=true;
+      progress.textContent='Requesting a password link…';
+      try{
+        await sendPasswordResetEmail(auth,address);
+        progress.textContent='If the account exists, check your inbox and spam folder. Use the newest link privately, then return here to sign in.';
+      }catch{
+        progress.textContent='Request unconfirmed. Check your inbox before trying again.';
+      }
+      again.hidden=false;
+      return;
+    }
+    if(!form.reportValidity())return;
     const setup=action.id==='start';
     form.hidden=true;
     progress.textContent='Checking your sign-in…';
     try{
       try{
-        const login=signInWithEmailAndPassword(auth,form.elements[0].value.trim(),form.elements[1].value);
+        const login=signInWithEmailAndPassword(auth,email.value.trim(),password.value);
         form.reset();
         await login;
       }catch(error){
