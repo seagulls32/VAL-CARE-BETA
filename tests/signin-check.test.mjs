@@ -23,7 +23,7 @@ test('isolated mobile preview fails closed and keeps no Firebase session',async 
       if(request.method()==='OPTIONS')return route.fulfill({headers:cors,status:204});
       if(url.pathname==='/v1/accounts:sendOobCode'){
         messages.push(request.postDataJSON());
-        return route.fulfill({headers:cors,status:messages.length===1?200:400,json:{}});
+        return route.fulfill({headers:cors,status:messages.length===2?400:200,json:{}});
       }
       calls++;
       const good=request.postDataJSON().password==='fictional-password';
@@ -44,7 +44,7 @@ test('isolated mobile preview fails closed and keeps no Firebase session',async 
   await page.getByText(/Site check failed/).waitFor();
   for(const [password,outcome] of [['incorrect',/could not be confirmed/],['fictional-password',/Sign-in successful/]]){
     await page.goto(origin);
-    await page.getByLabel('Email').fill('fiction@example.invalid');
+    await page.getByLabel('Email',{exact:true}).fill('fiction@example.invalid');
     await page.getByLabel('Password').fill(password);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     await page.getByRole('button',{name:'Check sign-in only'}).click();
@@ -56,7 +56,7 @@ test('isolated mobile preview fails closed and keeps no Firebase session',async 
   assert.equal(messages.length,0);
   for(const [password,outcome,count] of [['incorrect',/could not be confirmed/,0],['fictional-password',/Verification email requested/,1],['fictional-password',/Email request unconfirmed/,2]]){
     await page.goto(origin);
-    await page.getByLabel('Email').fill('fiction@example.invalid');
+    await page.getByLabel('Email',{exact:true}).fill('fiction@example.invalid');
     await page.getByLabel('Password').fill(password);
     await page.getByRole('button',{name:'Send verification email'}).click();
     await page.getByText(outcome).waitFor();
@@ -65,4 +65,22 @@ test('isolated mobile preview fails closed and keeps no Firebase session',async 
     assert.equal(await page.getByLabel('Password').inputValue(),'');
     assert.equal(await page.evaluate(()=>localStorage.length+sessionStorage.length),0);
   }
+
+  await page.goto(origin);
+  await page.getByLabel('Email',{exact:true}).fill('fiction@example.invalid');
+  await page.getByLabel('Password').fill('fictional-password');
+  await page.getByText('Switch login to Gmail').click();
+  const destination='fictionaltest123@gmail.com';
+  await page.getByLabel('New Gmail address').fill(destination);
+  await page.getByText('Send link to Gmail').click();
+  await page.getByText(/same new Gmail/).waitFor();
+  await page.getByLabel('Repeat Gmail address').fill(destination);
+  page.once('dialog',dialog=>dialog.dismiss());
+  await page.getByText('Send link to Gmail').click();
+  assert.equal(messages.length,2);
+  page.once('dialog',dialog=>dialog.accept());
+  await page.getByText('Send link to Gmail').click();
+  await page.getByText(/Change requested/).waitFor();
+  assert.deepEqual(messages.at(-1),{requestType:'VERIFY_AND_CHANGE_EMAIL',idToken:'fictional-token',newEmail:destination});
+  assert.equal(await page.getByLabel('Password').inputValue(),'');
 });

@@ -16,6 +16,17 @@ async function prepare() {
     event.preventDefault();
     if (button.disabled) return;
     const verify = event.submitter?.id === 'verify';
+    const change = event.submitter?.id === 'change';
+    const newEmail = document.querySelector('#destination').value.trim().toLowerCase();
+    if (change) {
+      if (!/^[a-z0-9.]+@gmail\.com$/.test(newEmail) ||
+          newEmail !== document.querySelector('#repeat').value.trim().toLowerCase() ||
+          newEmail === email.value.trim().toLowerCase()) {
+        message.textContent = 'Enter the same new Gmail address twice.';
+        return;
+      }
+      if (!confirm('Send the care login change link to '+newEmail+'? Only continue if you own this inbox.')) return;
+    }
     button.disabled = true;
     message.textContent = 'Checking…';
     try {
@@ -29,16 +40,16 @@ async function prepare() {
       if (!result.ok) throw Error();
       const {idToken} = await result.json();
       if (!idToken) throw Error();
-      if (verify) {
+      if (verify || change) {
         message.textContent = 'Requesting your verification email…';
         try {
           const sent = await fetch('https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key='+encodeURIComponent(apiKey), {
             ...options, method:'POST', headers:{'Content-Type':'application/json'},
-            body:JSON.stringify({requestType:'VERIFY_EMAIL',idToken}),
+            body:JSON.stringify(change ? {requestType:'VERIFY_AND_CHANGE_EMAIL',idToken,newEmail} : {requestType:'VERIFY_EMAIL',idToken}),
             signal:AbortSignal.timeout(20000)
           });
           if (!sent.ok) throw Error();
-          message.textContent = 'Verification email requested. Close this tab and check your inbox and spam folder. Keep the link private.';
+          message.textContent = change ? 'Change requested. Open the latest link in Gmail to confirm your new login. Keep the link private.' : 'Verification email requested. Close this tab and check your inbox and spam folder. Keep the link private.';
         } catch {
           message.textContent = 'Sign-in successful. Email request unconfirmed. Check your inbox before trying again.';
         }
