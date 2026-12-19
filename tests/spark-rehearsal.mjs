@@ -1,3 +1,4 @@
+import {setupPage} from '../ops/spark/setup-page.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
@@ -8,7 +9,7 @@ import {initializeTestEnvironment,assertFails} from '@firebase/rules-unit-testin
 import {doc,getDocFromServer,setDoc,updateDoc,serverTimestamp,Timestamp,collection,getDocsFromServer} from 'firebase/firestore';
 import {rehearsalPage,rehearsalRules,projectId} from '../ops/spark/rehearsal.mjs';
 
-test('Spark administrator access, ten minute limit and phone rehearsal',async t=>{
+test('Spark carer and administrator handover, account separation, suspension and expiry',async t=>{
   assert.equal(process.env.FIRESTORE_EMULATOR_HOST,'127.0.0.1:8080');
   assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST,'127.0.0.1:9099');
   const env=await initializeTestEnvironment({projectId,firestore:{rules:await rehearsalRules({passwordOnlyDemo:true})}});
@@ -30,16 +31,18 @@ test('Spark administrator access, ten minute limit and phone rehearsal',async t=
   const list=db=>getDocsFromServer(collection(db,'sharedCare'));
   const admin=client();
   await assertFails(list(admin));
-  await seed('access/admin',{uid,revokedAt:Timestamp.fromMillis(0)});
+  await seed('access/'+uid,{uid,role:'Administrator',revokedAt:Timestamp.fromMillis(0)});
   await list(admin);
+  await assertFails(getDocsFromServer(collection(admin,'marSchedules')));
+  await assertFails(getDocsFromServer(collection(admin,'prnEvents')));
   for(const db of [env.unauthenticatedContext().firestore(),client('other'),client(uid,now-601),client(uid,now+120),client(uid,now,'anonymous')]){
     await assertFails(list(db));
   }
   await assertFails(getDocFromServer(doc(admin,'users/other')));
   await assertFails(getDocFromServer(doc(admin,'beta/logbook')));
   await assertFails(updateDoc(doc(admin,profile),{active:true}));
-  await assertFails(updateDoc(doc(admin,'access/admin'),{uid:'other',revokedAt:serverTimestamp()}));
-  await assertFails(updateDoc(doc(admin,'access/admin'),{revokedAt:Timestamp.fromMillis(100)}));
+  await assertFails(updateDoc(doc(admin,'access/'+uid),{uid:'other',revokedAt:serverTimestamp()}));
+  await assertFails(updateDoc(doc(admin,'access/'+uid),{revokedAt:Timestamp.fromMillis(100)}));
   await seed(profile,{...active,active:false});
   await assertFails(list(admin));
   await seed(profile,{active:true,role:'Carer'});
@@ -47,6 +50,7 @@ test('Spark administrator access, ten minute limit and phone rehearsal',async t=
   await seed(profile,active);
   const html=await rehearsalPage();
   const server=createServer(async(req,res)=>{
+    if(req.url==='/setup')return res.writeHead(200,{'Content-Type':'text/html'}).end(setupPage());
     if(req.url==='/')return res.writeHead(200,{'Content-Type':'text/html'}).end(html);
     if(!/^\/(firebase-(app|auth|firestore)\.js|sign-out\.mjs)$/.test(req.url))return res.writeHead(404).end();
     res.writeHead(200,{'Content-Type':'text/javascript'}).end(await readFile('hosting'+req.url));
@@ -60,10 +64,18 @@ test('Spark administrator access, ten minute limit and phone rehearsal',async t=
   const errors=[];
   page.on('pageerror',e=>{errors.push(e.message);console.log(e.message);});
   page.on('request',req=>{if(new URL(req.url()).hostname!=='127.0.0.1')errors.push('external request');});
-  await page.goto('http://127.0.0.1:'+server.address().port);
-  async function login(page){
-    await page.locator('[name=email]').fill(email);
-    await page.locator('[name=password]').fill(password);
+  const origin='http://127.0.0.1:'+server.address().port;
+  await page.goto(origin+'/setup');
+  await page.getByLabel('Practice email').fill(email);
+  await page.getByLabel('Practice password').fill(password);
+  await page.getByText('Start setup').click();
+  await page.getByText('Verify your email first.').waitFor();
+  assert.equal(await page.locator('dialog').count(),0);
+  assert.equal(await page.getByLabel('Practice password').inputValue(),'');
+  await page.goto(origin);
+  async function login(page,address=email,secret=password){
+    await page.locator('[name=email]').fill(address);
+    await page.locator('[name=password]').fill(secret);
     await page.locator('#loginform button').click();
     await page.locator('#quick').waitFor();
   }
@@ -74,6 +86,50 @@ test('Spark administrator access, ten minute limit and phone rehearsal',async t=
   await page.getByRole('button',{name:'Save entry',exact:true}).click();
   await page.locator('#sharedList').getByText(note,{exact:true}).waitFor();
   assert.equal((await list(admin)).size,1);
+  const staffEmail=randomUUID()+'@example.invalid',staffPassword=randomUUID();
+  const signup=await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-key',{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:staffEmail,password:staffPassword,returnSecureToken:true})});
+  assert.ok(signup.ok);
+  const {localId:staff}=await signup.json();
+  const staffDb=client(staff);
+  await seed('users/'+staff,{role:'Carer',active:true});
+  await assertFails(list(staffDb));
+  await seed('access/'+staff,{uid:staff,role:'Carer',revokedAt:Timestamp.fromMillis(0)});
+  await seed('displayNames/'+staff,{name:'Practice carer'});
+  await seed('displayNames/'+uid,{name:'Practice administrator'});
+  await assertFails(getDocFromServer(doc(staffDb,profile)));
+  await assertFails(getDocsFromServer(collection(staffDb,'marSchedules')));
+  await assertFails(getDocsFromServer(collection(staffDb,'prnEvents')));
+  await assertFails(getDocFromServer(doc(staffDb,'access/'+uid)));
+  await assertFails(updateDoc(doc(staffDb,'access/'+uid),{revokedAt:serverTimestamp()}));
+  await assertFails(updateDoc(doc(staffDb,'access/'+staff),{role:'Administrator',revokedAt:serverTimestamp()}));
+  await assertFails(updateDoc(doc(staffDb,'users/'+staff),{role:'Administrator'}));
+  const original=(await list(staffDb)).docs[0];
+  await assertFails(setDoc(doc(collection(staffDb,'sharedCare')),{...original.data(),
+    kind:'correction',reason:'Practice',actor:staff,target:original.id,createdAt:serverTimestamp()}));
+  const phone=await browser.newPage({locale:'en-GB',viewport:{width:360,height:740}});
+  phone.setDefaultTimeout(9000);
+  phone.on('pageerror',e=>errors.push(e.message));
+  await phone.goto(page.url());
+  await login(phone,staffEmail,staffPassword);
+  await phone.getByText('Care notes · Practice').waitFor();
+  await phone.getByText(/Signed in as Carer/).waitFor();
+  assert.equal(await phone.locator('#gp').count(),0);
+  assert.equal(await phone.locator('#jumpMar').count(),0);
+  await phone.getByText('Use the agreed medication record.').waitFor();
+  assert.equal(await phone.locator('#quick').getByText('Admin').count(),0);
+  await phone.locator('#quick').getByText('Write').click();
+  const handover='Practice only. Afternoon handover completed.';
+  await phone.locator('#sharedEdit textarea[name=notes]').fill(handover);
+  await phone.getByRole('button',{name:'Save entry',exact:true}).click();
+  await page.locator('#sharedList').getByText(handover,{exact:true}).waitFor();
+  const added=(await list(admin)).docs.find(d=>d.data().notes===handover);
+  assert.equal(added.data().actor,staff);
+  assert.ok(await phone.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  if(process.env.PRACTICE_CAPTURE){
+    await phone.evaluate(()=>window.scrollTo(0,0));
+    await phone.screenshot({path:'/tmp/care-practice.png'});
+  }
   const tablet=await browser.newPage({viewport:{width:800,height:1100}});
   tablet.setDefaultTimeout(10000);
   await tablet.goto(page.url());
@@ -84,6 +140,13 @@ test('Spark administrator access, ten minute limit and phone rehearsal',async t=
   await tablet.locator('#loginform').waitFor();
   assert.equal(await tablet.getByText(note,{exact:true}).count(),0);
   await tablet.close();
+  await phone.locator('#sharedList').getByText(handover,{exact:true}).waitFor();
+  await list(staffDb);
+  await seed('users/'+staff,{role:'Carer',active:false});
+  await phone.locator('#loginform').waitFor();
+  assert.equal(await phone.getByText(handover,{exact:true}).count(),0);
+  await assertFails(list(staffDb));
+  await phone.close();
   await page.locator('#loginform').waitFor();
   await assertFails(list(admin));
   assert.equal(await page.getByText(note,{exact:true}).count(),0);
@@ -116,7 +179,7 @@ test('strict rules require a verified email and authenticator claim on top of th
   await env.withSecurityRulesDisabled(async ctx=>{
     const db=ctx.firestore();
     await setDoc(doc(db,'users',uid),{active:true,role:'Administrator'});
-    await setDoc(doc(db,'access/admin'),{uid,revokedAt:Timestamp.fromMillis(0)});
+    await setDoc(doc(db,'access/'+uid),{uid,role:'Administrator',revokedAt:Timestamp.fromMillis(0)});
   });
   const check=(verified,factor)=>{
     const firebase={sign_in_provider:'password'};

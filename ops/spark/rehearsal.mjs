@@ -10,37 +10,42 @@ export async function rehearsalRules({passwordOnlyDemo=false}={}){
   const start=beta.indexOf('    match /displayNames/');
   if(start<0)throw Error('Unexpected rules layout');
   // Preserve the app's record validation. No legacy or account management rights.
-  const records=beta.slice(start);
+  const notes=beta.indexOf('    function flagged(note)',start);
+  if(notes<0)throw Error('Shared notes missing');
+  const records='    match /displayNames/{uid} { allow read: if activeMember(); }\n'+beta.slice(notes);
   if(records.includes('request.auth != null')||records.includes('match /users/'))
     throw Error('Unexpected access path');
   return `rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function owner() { return false; }
-    function administrator() {
+    function recentLogin() {
       return request.auth != null && request.auth.token.aud == 'demo-spark-care'
         && request.auth.token.firebase.sign_in_provider == 'password'
         ${passwordOnlyDemo?'':`&& request.auth.token.email_verified == true
         && request.auth.token.firebase.sign_in_second_factor == 'totp'`}
         && request.auth.token.auth_time is int
         && request.auth.token.auth_time * 1000 <= request.time.toMillis()
-        && request.auth.token.auth_time * 1000 > request.time.toMillis() - 600000
-        && get(/databases/$(database)/documents/access/admin).data.uid == request.auth.uid;
+        && request.auth.token.auth_time * 1000 > request.time.toMillis() - 600000;
+    }
+    function grant() {
+      return get(/databases/$(database)/documents/access/$(request.auth.uid)).data;
     }
     function role() {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
     }
     function activeMember() {
-      return administrator() && role() == 'Administrator'
+      return recentLogin() && role() in ['Administrator','Carer']
+        && grant().uid == request.auth.uid && grant().role == role()
         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.active == true
         && request.auth.token.auth_time * 1000 >
-          get(/databases/$(database)/documents/access/admin).data.revokedAt.toMillis();
+          grant().revokedAt.toMillis();
     }
     function writer() { return activeMember(); }
-    function supervisor() { return activeMember(); }
-    match /access/admin {
-      allow get: if activeMember();
-      allow update: if activeMember()
+    function supervisor() { return activeMember() && role() == 'Administrator'; }
+    match /access/{uid} {
+      allow get: if activeMember() && request.auth.uid == uid;
+      allow update: if activeMember() && request.auth.uid == uid
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['revokedAt'])
         && request.resource.data.revokedAt == request.time
         && request.time > resource.data.revokedAt;
@@ -59,7 +64,21 @@ export async function rehearsalPage(){
     html=result;
   }
   replace('demo-care-access',projectId);
-  replace(/<header>.*?<\/aside>/,'<header><h2>Care records · Practice</h2></header><aside>Fictional data only. Sign in again after ten minutes. Online sign-out ends access on all devices.</aside>');
+  replace('Sign in to check administrator access.','Sign in for practice.');
+  replace(/<header>.*?<\/aside>/,'<header><h2>Care notes · Practice</h2></header><aside>Fictional entries only. Sign in again after ten minutes. Online sign-out closes your sessions on all devices.</aside>');
+  replace('</style>', '#quick button:nth-child(n){flex:1 1 0}#quick{flex-wrap:nowrap}#quick button:last-child{background:#11695f}</style>');
+  // Remove medicine and report controls together with their listeners.
+  replace(/stopMar=openMar[^\n]+/, 'selectDay=date=>{if(!date||!live())return false;useDay(date);return true;};');
+  replace(/\$\('sharedMar'\)\.nextElementSibling.id='sharedPrn';/,'');
+  replace(/fold\('sharedMar'.*\nfold\('sharedPrn'.*/,'');
+  replace(/links.push\(\['sharedMar'.*/,'');
+  replace(/<button id=jumpMar>.*<\/button>/,'<p style="margin:4px;padding:10px;background:#fff1d4;border-radius:8px">Use the agreed medication record.</p>');
+  replace(/ \$\('jumpMar'\).disabled=[\s\S]*?\n};/,'');
+  replace(/\$\{supervisor\?'<details class=fold id=gp>.*/,'');
+  replace(/ \$\('goReviews'\).onclick=.*\n \$\('goReport'\).onclick=.*/, " $('goReviews').remove(); $('goReport').remove();");
+  replace(/function openPrn\([\s\S]*?let temporarySession=false;/,'let temporarySession=false;');
+  replace('Signed in as ${E(role)}. Earlier records are separate.', 'Signed in as ${E(role)}. Practice notes only.');
+
   replace('const trustedBackend=true;', 'const trustedBackend=false;');
   replace('import {initializeAuth,','import {getMultiFactorResolver,TotpMultiFactorGenerator,initializeAuth,');
   replace('else await signInWithEmailAndPassword(auth, form.email.value, form.password.value);',`else {
@@ -92,7 +111,7 @@ export async function rehearsalPage(){
     if(navigator.onLine && auth.currentUser){
       try{
         await Promise.race([
-          updateDoc(doc(db,'access','admin'),{revokedAt:serverTimestamp()}),
+          updateDoc(doc(db,'access',auth.currentUser.uid),{revokedAt:serverTimestamp()}),
           new Promise((_,reject)=>setTimeout(reject,4000))
         ]);
         unconfirmed=false;
@@ -109,30 +128,31 @@ export async function rehearsalPage(){
     warning=setTimeout(()=>{
       if(current()&&!idleExpired)status('One minute left. Save your work now. Sign in again when time runs out.');
     },Math.max(0,expiry-Date.now()-60000));
-    status('Checking administrator access…');
-    let opened=false,grantReady=false,profileReady=false;
+    status('Checking account access…');
+    let opened=false,grantRole,profileRole;
     const refuse=()=>{if(current()&&!idleExpired)lockAndSignOut();};
     const show=()=>{
-      if(!current()||idleExpired||opened||!grantReady||!profileReady)return;
-      if(Date.now()>=expiry)return refuse();
+      if(!current()||idleExpired||opened||!grantRole||!profileRole)return;
+      if(grantRole!==profileRole||Date.now()>=expiry)return refuse();
       opened=true;
-      openShared(user,'Administrator');
+      openShared(user,profileRole);
       status('Practice only. Access ends at '+new Date(expiry).toLocaleTimeString('en-GB')+'.');
     };
-    const stopGrant=onSnapshot(doc(db,'access','admin'),{includeMetadataChanges:true},snapshot=>{
+    const stopGrant=onSnapshot(doc(db,'access',auth.currentUser.uid),{includeMetadataChanges:true},snapshot=>{
       if(!current()||idleExpired)return;
       if(snapshot.metadata.fromCache){if(opened)refuse();return;}
       const grant=snapshot.data();
       if(grant?.uid!==user.uid || !(grant.revokedAt?.toMillis() < expiry-600000))return refuse();
-      grantReady=true;
+      if(!['Carer','Administrator'].includes(grant.role)||(opened&&grant.role!==grantRole))return refuse();
+      grantRole=grant.role;
       show();
     },refuse);
     const stopUser=onSnapshot(doc(db,'users',user.uid),{includeMetadataChanges:true},snapshot=>{
       if(!current()||idleExpired)return;
       if(snapshot.metadata.fromCache){if(opened)lockAndSignOut();return;}
       const profile=snapshot.data();
-      if(!profile?.active||profile.role!=='Administrator'||Date.now()>=expiry){lockAndSignOut();return;}
-      profileReady=true;
+      if(!profile?.active||(!['Administrator','Carer'].includes(profile.role)||(opened&&profile.role!==profileRole))||Date.now()>=expiry){lockAndSignOut();return;}
+      profileRole=profile.role;
       show();
     },refuse);
     stopProfile=()=>{stopGrant();stopUser();};
