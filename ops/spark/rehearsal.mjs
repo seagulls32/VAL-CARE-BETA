@@ -36,6 +36,12 @@ service cloud.firestore {
     }
     function activeMember() {
       return recentLogin() && role() in ['Administrator','Carer']
+        ${passwordOnlyDemo?'':`&& request.auth.token.email is string
+        && request.auth.token.email.size() > 0
+        && grant().email == request.auth.token.email
+        && request.auth.token.firebase.second_factor_identifier is string
+        && request.auth.token.firebase.second_factor_identifier.size() > 0
+        && grant().factorId == request.auth.token.firebase.second_factor_identifier`}
         && grant().uid == request.auth.uid && grant().role == role()
         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.active == true
         && request.auth.token.auth_time * 1000 >

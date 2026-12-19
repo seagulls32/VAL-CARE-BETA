@@ -17,8 +17,8 @@ export async function report(selected,read){
   try{
     const config=await read(identity+'v2/projects/'+project+'/config?fields=subtype,mfa');
     lines.push('Auth type: '+(['IDENTITY_PLATFORM','FIREBASE_AUTH'].includes(config.subtype)?config.subtype:'unknown'));
-    lines.push('Authenticator app enabled: '+yes(enabled(config.mfa?.state)&&
-      config.mfa.providerConfigs?.some(p=>enabled(p.state)&&p.totpProviderConfig!=null)));
+    lines.push('Authenticator app enabled: '+yes(
+      config.mfa?.providerConfigs?.some(p=>enabled(p.state)&&p.totpProviderConfig!=null)));
   }catch{lines.push('Auth settings: unknown');}
   try{
     const {users,nextPageToken}=await read(identity+'v1/projects/'+project+

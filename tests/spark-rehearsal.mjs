@@ -171,25 +171,38 @@ test('Spark carer and administrator handover, account separation, suspension and
   assert.deepEqual(errors,[]);
 });
 
-test('strict rules require a verified email and authenticator claim on top of the password',async t=>{
+test('strict rules bind each login to the approved email and authenticator',async t=>{
   assert.equal(process.env.FIRESTORE_EMULATOR_HOST,'127.0.0.1:8080');
   const env=await initializeTestEnvironment({projectId,firestore:{rules:await rehearsalRules()}});
   t.after(()=>env.cleanup());
-  const uid=randomUUID();
-  await env.withSecurityRulesDisabled(async ctx=>{
-    const db=ctx.firestore();
-    await setDoc(doc(db,'users',uid),{active:true,role:'Administrator'});
-    await setDoc(doc(db,'access/'+uid),{uid,role:'Administrator',revokedAt:Timestamp.fromMillis(0)});
-  });
-  const check=(verified,factor)=>{
-    const firebase={sign_in_provider:'password'};
-    if(factor)firebase.sign_in_second_factor=factor;
-    const db=env.authenticatedContext(uid,{auth_time:Math.floor(Date.now()/1000),aud:projectId,
-      email_verified:verified,firebase}).firestore();
-    return getDocFromServer(doc(db,'users',uid));
-  };
-  await assertFails(check(false,'totp'));
-  await assertFails(check(true));
-  await assertFails(check(true,'phone'));
-  assert.ok((await check(true,'totp')).exists());
+  for(const role of ['Administrator','Carer']){
+    const uid=randomUUID(),email=uid+'@example.invalid',factorId=randomUUID();
+    const seed=(path,value)=>env.withSecurityRulesDisabled(ctx=>setDoc(doc(ctx.firestore(),path),value));
+    const session=(claims={},factor={})=>env.authenticatedContext(uid,{
+      auth_time:Math.floor(Date.now()/1000),aud:projectId,email,email_verified:true,
+      firebase:{sign_in_provider:'password',sign_in_second_factor:'totp',
+        second_factor_identifier:factorId,...factor},...claims
+    }).firestore();
+    const notes=db=>getDocsFromServer(collection(db,'sharedCare'));
+    const approved=session();
+    await seed('users/'+uid,{active:true,role});
+    await assertFails(notes(approved));
+    const grant={uid,role,email,factorId,revokedAt:Timestamp.fromMillis(0)};
+    await seed('access/'+uid,grant);
+    await notes(approved);
+    await assertFails(notes(session({email_verified:false})));
+    await assertFails(notes(session({email:'changed@example.invalid'})));
+    await assertFails(notes(session({firebase:{sign_in_provider:'password'}})));
+    await assertFails(notes(session({},{sign_in_second_factor:'phone'})));
+    const replacement=randomUUID();
+    const changed=session({},{second_factor_identifier:replacement});
+    await assertFails(notes(changed));
+    await assertFails(updateDoc(doc(approved,'access/'+uid),{factorId:replacement,revokedAt:serverTimestamp()}));
+    await assertFails(getDocsFromServer(collection(approved,'marSchedules')));
+    await seed('access/'+uid,{...grant,factorId:replacement});
+    await assertFails(notes(approved));
+    await notes(changed);
+    await seed('users/'+uid,{active:false,role});
+    await assertFails(notes(changed));
+  }
 });

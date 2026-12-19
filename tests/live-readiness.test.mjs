@@ -5,7 +5,7 @@ const project='care-records-live';
 test('readiness checks only the selected project and reports limited status',async()=>{
   let count=0;
   const responses=[{name:'projects/'+project+'/billingInfo',billingEnabled:false},
-    {subtype:'IDENTITY_PLATFORM',mfa:{state:'ENABLED',providerConfigs:[{state:'ENABLED',totpProviderConfig:{}}]}},
+    {subtype:'IDENTITY_PLATFORM',mfa:{providerConfigs:[{state:'ENABLED',totpProviderConfig:{}}]}},
     {users:[{emailVerified:true,mfaInfo:[{totpInfo:{}}]}]}];
   const read=async url=>{
     assert.ok(url.includes('/projects/'+project+'/'));

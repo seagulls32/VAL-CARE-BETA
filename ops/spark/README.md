@@ -11,3 +11,9 @@ The loopback /setup route checks a fictional login with the Auth emulator and re
 ## Remaining decisions
 
 Use the read-only Cloud Shell readiness check to establish current billing and authentication settings. Unknown results need investigation. The check does not change project configuration or establish eligibility for a free upgrade. Do not enable billing, SMS, paid services or new providers. Verify that the project can support authenticator apps without billing before proposing changes. Complete verified email, secure enrolment and recovery, cost and quota review, device testing and the other checks in RELEASE-V24.md. Keep the live rules and holding page closed. The Spark quota can interrupt access, so retain independent care and medication records.
+
+## Carer approval rehearsal
+
+Each carer needs a separate account and a private authenticator. Confirm the carer's identity, authority, scope and end date independently. Keep the account without a grant during setup. Check recovery arrangements and a fresh sign-in before approval. Never collect passwords, setup keys or codes.
+
+The strict emulator grant also matches the verified email and Firebase second_factor_identifier from the sign-in token. The identifier names an enrolled factor, not a physical device. Confirm the claim on a real sign-in before considering rollout. A replacement factor or changed address needs review. Suspend the profile immediately on loss or departure, since a previously issued token can retain old claims. Revoke sessions and require a fresh login after recovery. No automatic shift expiry is implemented.
