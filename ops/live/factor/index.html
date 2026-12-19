@@ -14,14 +14,20 @@ dialog::backdrop{background:#102732aa}dialog{overflow-wrap:anywhere}
 [role=status]{font-weight:600}
 </style>
 <main><strong>Care records</strong><h1>Authenticator setup</h1>
-<p>Use your verified care login. Keep your authenticator and recovery options available. Care records stay closed.</p>
+<p>Use your own care account email and care password. No Google account needed. Care records stay closed.</p>
 <p>Never share your password, setup key or codes. Avoid screenshots.</p>
 <p role="status" id="progress">Checking the site…</p>
 <form hidden method="post">
 <label>Care account email<input type="email" required autocomplete="username" autocapitalize="none"></label>
 <label>Care app password<input type="password" required autocomplete="current-password"></label>
-<button type="button">Check two-step sign-in</button>
-<button type="button" id="start">Set up authenticator</button>
+<p>First time here? Complete each step once. If you already have a code, go to step 3.</p>
+<ol>
+<li><button type="button" id="verify">Verify email</button></li>
+<li><details><summary>What can I use for codes?</summary>
+<p>Use a time-based authenticator on your own locked phone. Google Authenticator can work without a Google account. If your phone already supports time-based verification codes, you can use that instead. Check how to recover access if you lose your phone before starting.</p></details>
+<button type="button" id="start">Set up authenticator</button></li>
+<li><button type="button">Check two-step sign-in</button></li>
+</ol>
 </form>
 <button id="again" hidden>Start a fresh sign-in</button>
 </main>

@@ -1,6 +1,6 @@
 import {initializeApp} from './firebase-app.js';
 import {initializeAuth,inMemoryPersistence,signInWithEmailAndPassword,
-  multiFactor,TotpMultiFactorGenerator,signOut,getMultiFactorResolver} from './firebase-auth.js';
+  multiFactor,TotpMultiFactorGenerator,signOut,getMultiFactorResolver,sendEmailVerification} from './firebase-auth.js';
 import {enrolAuthenticator} from './enrol.js';
 import {authenticatorPrompt} from './challenge.js';
 
@@ -43,6 +43,19 @@ async function prepare(){
         const {claims}=await auth.currentUser.getIdTokenResult();
         if(!claims.email_verified||claims.firebase?.sign_in_second_factor!=='totp')throw Error();
         progress.textContent='Two-step sign-in confirmed. Close this tab.';
+        return;
+      }
+      if(!auth.currentUser?.emailVerified){
+        if(action.id!=='verify'){
+          progress.textContent='Start a fresh sign-in and choose Verify email first.';
+          return;
+        }
+        await sendEmailVerification(auth.currentUser);
+        progress.textContent='Check your inbox and spam folder. Open the latest verification link privately, then return here and start a fresh sign-in for step 2.';
+        return;
+      }
+      if(action.id==='verify'){
+        progress.textContent='Email already verified. Start a fresh sign-in for step 2.';
         return;
       }
       if(!setup){

@@ -15,11 +15,11 @@ test('preview uses Firebase SDK for explicit enrolment and fresh MFA sign-in onl
   const origin='https://care-records-live--factor-xyz.web.app';
   const key='fictional',projectId='care-records-live',email='example@example.invalid';
   const errors=[],calls=[];
-  let enrolled=false;
+  let enrolled=false,verified=false;
   const time=Math.floor(Date.now()/1000);
   const info={mfaEnrollmentId:'practice',totpInfo:{},enrolledAt:new Date().toISOString()};
   const encode=value=>Buffer.from(JSON.stringify(value)).toString('base64url');
-  const token=()=>encode({alg:'none'})+'.'+encode({sub:'example',email_verified:true,auth_time:time,iat:time,exp:time+3600,
+  const token=()=>encode({alg:'none'})+'.'+encode({sub:'example',email_verified:verified,auth_time:time,iat:time,exp:time+3600,
     firebase:{sign_in_provider:'password',...(enrolled?{sign_in_second_factor:'totp'}:{})}})+'.';
   const credentials=()=>({idToken:token(),refreshToken:'fictional',expiresIn:'3600',localId:'example',email});
   page.on('pageerror',e=>errors.push(e.message));
@@ -39,7 +39,11 @@ test('preview uses Firebase SDK for explicit enrolment and fresh MFA sign-in onl
     calls.push(path);
     const send=json=>route.fulfill({headers:cors,json});
     if(path.endsWith('accounts:signInWithPassword'))return send(enrolled?{mfaPendingCredential:'pending',mfaInfo:[info]}:credentials());
-    if(path.endsWith('accounts:lookup'))return send({users:[{localId:'example',email,emailVerified:true,mfaInfo:enrolled?[info]:[]}]});
+    if(path.endsWith('accounts:sendOobCode')){
+      assert.equal(req.postDataJSON().requestType,'VERIFY_EMAIL');
+      return send({email});
+    }
+    if(path.endsWith('accounts:lookup'))return send({users:[{localId:'example',email,emailVerified:verified,mfaInfo:enrolled?[info]:[]}]});
     if(path.endsWith('/token'))return send({access_token:token(),refresh_token:'fictional',expires_in:3600});
     if(path.endsWith('mfaEnrollment:start'))return send({totpSessionInfo:{sharedSecretKey:'FICTIONALKEY',hashingAlgorithm:'SHA1',verificationCodeLength:6,periodSec:30,finalizeEnrollmentTime:new Date(Date.now()+120000).toISOString(),sessionInfo:'session'}});
     if(path.endsWith('mfaEnrollment:finalize')){enrolled=true;return send(credentials());}
@@ -55,9 +59,18 @@ test('preview uses Firebase SDK for explicit enrolment and fresh MFA sign-in onl
     await page.getByLabel('Care app password').fill('fictional');
     await page.locator('input[type=password]').press('Enter');
     await page.locator('form').evaluate(form=>form.requestSubmit());
-    assert.equal(await page.locator('form button:visible').count(),2);
+    assert.equal(await page.locator('form button:visible').count(),3);
     await page.getByRole('button',{name,exact:true}).click();
   }
+  await login('Set up authenticator');
+  await page.getByText(/choose Verify email first/).waitFor();
+  assert.ok(!calls.some(x=>x.includes('sendOobCode')||x.includes('mfaEnrollment')));
+  await login('Verify email');
+  await page.getByText(/Check your inbox/).waitFor();
+  verified=true;
+  await login('Verify email');
+  await page.getByText(/Email already verified/).waitFor();
+  assert.equal(calls.filter(x=>x.includes('sendOobCode')).length,1);
   await login('Check two-step sign-in');
   await page.getByText(/Password accepted/).waitFor();
   assert.ok(!calls.some(x=>x.includes('mfaEnrollment')));
