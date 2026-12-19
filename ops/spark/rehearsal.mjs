@@ -1,3 +1,4 @@
+import {familyView} from './family.mjs';
 // Offline build for the local emulator suite. Never output to a hosting directory.
 import {readFile} from 'node:fs/promises';
 import {authenticatorPrompt} from './challenge.mjs';
@@ -12,7 +13,12 @@ export async function rehearsalRules({passwordOnlyDemo=false}={}){
   // Preserve the app's record validation. No legacy or account management rights.
   const notes=beta.indexOf('    function flagged(note)',start);
   if(notes<0)throw Error('Shared notes missing');
-  const records='    match /displayNames/{uid} { allow read: if activeMember(); }\n'+beta.slice(notes);
+  const records='    match /displayNames/{uid} { allow read: if activeMember(); }\n'+beta.slice(notes)
+    .replace("'fluid','flagged'])", "'fluid','flagged','familyVisible'])")
+    .replace('&& entry.actor ==', `&& entry.get('familyVisible',false) is bool
+          && (entry.kind == 'entry' || entry.get('familyVisible',false) ==
+            get(/databases/$(database)/documents/sharedCare/$(entry.target)).data.get('familyVisible',false))
+          && entry.actor ==`);
   if(records.includes('request.auth != null')||records.includes('match /users/'))
     throw Error('Unexpected access path');
   return `rules_version = '2';
@@ -34,8 +40,8 @@ service cloud.firestore {
     function role() {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
     }
-    function activeMember() {
-      return recentLogin() && role() in ['Administrator','Care Manager','Carer']
+    function approved() {
+      return recentLogin() && role() in ['Administrator','Care Manager','Carer','Family']
         ${passwordOnlyDemo?'':`&& request.auth.token.email is string
         && request.auth.token.email.size() > 0
         && grant().email == request.auth.token.email
@@ -47,17 +53,21 @@ service cloud.firestore {
         && request.auth.token.auth_time * 1000 >
           grant().revokedAt.toMillis();
     }
+    function activeMember() { return approved() && role() != 'Family'; }
+    match /sharedCare/{id} {
+      allow read: if approved() && role() == 'Family' && resource.data.familyVisible == true;
+    }
     function writer() { return activeMember(); }
     function supervisor() { return activeMember() && role() in ['Administrator','Care Manager']; }
     match /access/{uid} {
-      allow get: if activeMember() && request.auth.uid == uid;
-      allow update: if activeMember() && request.auth.uid == uid
+      allow get: if approved() && request.auth.uid == uid;
+      allow update: if approved() && request.auth.uid == uid
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['revokedAt'])
         && request.resource.data.revokedAt == request.time
         && request.time > resource.data.revokedAt;
     }
     match /users/{uid} {
-      allow get: if activeMember() && uid == request.auth.uid;
+      allow get: if approved() && uid == request.auth.uid;
     }
 `+records;
 }
@@ -75,6 +85,8 @@ export async function rehearsalPage(){
   replace('</style>', '#quick button:nth-child(n){flex:1 1 0}#quick{flex-wrap:nowrap}#quick button:last-child{background:#11695f}</style>');
   // Exclude team provisioning and shift listeners from the notes-only build.
   replace(/function openTeam[\s\S]*?function closeShared/, 'function closeShared');
+  replace('<button type=submit>Save ${E(kind)}',`\${kind==='entry'?'<label><input type=checkbox name=familyVisible> Share this note and future changes with family</label>':x.familyVisible?'<p>Family can see this change, including the reason.</p>':'<p>Care team only</p>'}<button type=submit>Save \${E(kind)}`);
+  replace("collection(db,'sharedCare'),{kind,", "collection(db,'sharedCare'),{kind,familyVisible:kind==='entry'?f.elements.familyVisible.checked:!!x.familyVisible,");
   replace('openTeam(user,role,live);','');
   // Remove medicine and report controls together with their listeners.
   replace(/stopMar=openMar[^\n]+/, 'selectDay=date=>{if(!date||!live())return false;useDay(date);return true;};');
@@ -144,7 +156,11 @@ export async function rehearsalPage(){
       if(!current()||idleExpired||opened||!grantRole||!profileRole)return;
       if(grantRole!==profileRole||Date.now()>=expiry)return refuse();
       opened=true;
-      openShared(user,profileRole);
+      if(profileRole==='Family'){
+        const root=$('shared');
+        root.hidden=false;
+        stopTeam=(${familyView.toString()})({root,db,collection,query,where,onSnapshot});
+      }else openShared(user,profileRole);
       status('Practice only. Access ends at '+new Date(expiry).toLocaleTimeString('en-GB')+'.');
     };
     const stopGrant=onSnapshot(doc(db,'access',auth.currentUser.uid),{includeMetadataChanges:true},snapshot=>{
@@ -152,7 +168,7 @@ export async function rehearsalPage(){
       if(snapshot.metadata.fromCache){if(opened)refuse();return;}
       const grant=snapshot.data();
       if(grant?.uid!==user.uid || !(grant.revokedAt?.toMillis() < expiry-600000))return refuse();
-      if(!['Carer','Care Manager','Administrator'].includes(grant.role)||(opened&&grant.role!==grantRole))return refuse();
+      if(!['Carer','Care Manager','Administrator','Family'].includes(grant.role)||(opened&&grant.role!==grantRole))return refuse();
       grantRole=grant.role;
       show();
     },refuse);
@@ -160,7 +176,7 @@ export async function rehearsalPage(){
       if(!current()||idleExpired)return;
       if(snapshot.metadata.fromCache){if(opened)lockAndSignOut();return;}
       const profile=snapshot.data();
-      if(!profile?.active||(!['Administrator','Care Manager','Carer'].includes(profile.role)||(opened&&profile.role!==profileRole))||Date.now()>=expiry){lockAndSignOut();return;}
+      if(!profile?.active||(!['Administrator','Care Manager','Carer','Family'].includes(profile.role)||(opened&&profile.role!==profileRole))||Date.now()>=expiry){lockAndSignOut();return;}
       profileRole=profile.role;
       show();
     },refuse);

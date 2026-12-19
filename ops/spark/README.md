@@ -17,3 +17,9 @@ Use the read-only Cloud Shell readiness check to establish current billing and a
 Each carer needs a separate account and a private authenticator. Confirm the carer's identity, authority, scope and end date independently. Keep the account without a grant during setup. Check recovery arrangements and a fresh sign-in before approval. Never collect passwords, setup keys or codes.
 
 The strict emulator grant also matches the verified email and Firebase second_factor_identifier from the sign-in token. The identifier names an enrolled factor, not a physical device. Confirm the claim on a real sign-in before considering rollout. A replacement factor or changed address needs review. Suspend the profile immediately on loss or departure, since a previously issued token can retain old claims. Revoke sessions and require a fresh login after recovery. No automatic shift expiry is implemented.
+
+## Remote family log rehearsal
+
+The carer can share a note at entry time. The checkbox starts clear. Both approved Family accounts see the latest shared version by UK care date, with no separate family post. A blank day means no shared entries are visible. It cannot establish that care took place. There are no push alerts.
+
+Family access applies to the whole marked document and its revisions, including original text, author identifiers and correction reasons, even if the screen displays only the latest version. Sharing cannot be reversed by editing or voiding. Confirm consent and the agreed scope before any rollout. Separate family accounts have no access to unmarked care notes, supervisor follow-up documents or medication records. Browser tests use fictional accounts and password-only emulators. No live accounts or grants are created.

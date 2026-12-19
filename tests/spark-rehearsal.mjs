@@ -119,6 +119,28 @@ test('Spark carer and administrator handover, account separation, suspension and
   await phone.getByText('Use the agreed medication record.').waitFor();
   assert.equal(await phone.locator('#quick').getByText('Admin').count(),0);
   await phone.locator('#quick').getByText('Write').click();
+  const readers=[];
+  for(let i=0;i<2;i++){
+    const email=randomUUID()+'@example.invalid',password=randomUUID();
+    const signup=await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-key',{
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password})});
+    const {localId:id}=await signup.json();
+    await seed('users/'+id,{role:'Family',active:true});
+    await seed('access/'+id,{uid:id,role:'Family',revokedAt:Timestamp.fromMillis(0)});
+    const family=client(id);
+    await assertFails(list(family));
+    await assertFails(getDocFromServer(doc(family,'sharedCare',original.id)));
+    await assertFails(setDoc(doc(collection(family,'sharedCare')),{...original.data(),actor:id,createdAt:serverTimestamp(),familyVisible:true}));
+    const view=await browser.newPage({viewport:{width:360,height:740}});
+    view.setDefaultTimeout(6000);
+    await view.goto(origin);
+    await view.locator('[name=email]').fill(email);
+    await view.locator('[name=password]').fill(password);
+    await view.locator('#loginform button').click();
+    await view.getByText(/No entries shared/).waitFor();
+    readers.push({view,id});
+  }
+  await phone.locator('#sharedEdit [name=familyVisible]').check();
   const handover='Practice only. Afternoon handover completed.';
   assert.equal(await phone.locator('#team').count(),0);
   await phone.locator('#sharedEdit textarea[name=notes]').fill(handover);
@@ -149,6 +171,21 @@ test('Spark carer and administrator handover, account separation, suspension and
   await page.locator('#managerResolved').getByText(/Practice follow-up complete/).waitFor({state:'attached'});
   const resolution=await getDocFromServer(doc(staffDb,'handoverResolutions',added.id));
   assert.equal(resolution.data().actor,managerId);
+  for(const {view} of readers){
+    await view.getByText(handover,{exact:true}).waitFor();
+    assert.equal(await view.getByText(note,{exact:true}).count(),0);
+    assert.equal(await view.locator('#sharedEdit').count(),0);
+  }
+  const correction={...added.data(),kind:'correction',reason:'Practice edit',target:added.id,createdAt:serverTimestamp(),notes:'Updated practice entry'};
+  await assertFails(setDoc(doc(collection(staffDb,'sharedCare')),{...correction,familyVisible:false}));
+  await setDoc(doc(collection(staffDb,'sharedCare')),correction);
+  for(const {view,id} of readers){
+    await view.getByText(/Updated practice entry/).waitFor();
+    await seed('users/'+id,{role:'Family',active:false});
+    await view.locator('#loginform').waitFor();
+    assert.equal(await view.getByText(/Updated practice entry/).count(),0);
+    await view.close();
+  }
   await manager.close();
 
   assert.ok(await phone.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
@@ -166,7 +203,7 @@ test('Spark carer and administrator handover, account separation, suspension and
   await tablet.locator('#loginform').waitFor();
   assert.equal(await tablet.getByText(note,{exact:true}).count(),0);
   await tablet.close();
-  await phone.locator('#sharedList').getByText(handover,{exact:true}).waitFor();
+  await phone.locator('#sharedList').getByText('Updated practice entry',{exact:true}).waitFor();
   await list(staffDb);
   await seed('users/'+staff,{role:'Carer',active:false});
   await phone.locator('#loginform').waitFor();
