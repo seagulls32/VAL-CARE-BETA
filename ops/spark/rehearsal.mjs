@@ -1,4 +1,3 @@
-import {familyView} from './family.mjs';
 // Offline build for the local emulator suite. Never output to a hosting directory.
 import {readFile} from 'node:fs/promises';
 import {authenticatorPrompt} from './challenge.mjs';
@@ -11,14 +10,9 @@ export async function rehearsalRules({passwordOnlyDemo=false}={}){
   const start=beta.indexOf('    match /displayNames/');
   if(start<0)throw Error('Unexpected rules layout');
   // Preserve the app's record validation. No legacy or account management rights.
-  const notes=beta.indexOf('    function flagged(note)',start);
-  if(notes<0)throw Error('Shared notes missing');
-  const records='    match /displayNames/{uid} { allow read: if activeMember(); }\n'+beta.slice(notes)
-    .replace("'fluid','flagged'])", "'fluid','flagged','familyVisible'])")
-    .replace('&& entry.actor ==', `&& entry.get('familyVisible',false) is bool
-          && (entry.kind == 'entry' || entry.get('familyVisible',false) ==
-            get(/databases/$(database)/documents/sharedCare/$(entry.target)).data.get('familyVisible',false))
-          && entry.actor ==`);
+  const startRecords=beta.indexOf('    match /marSchedules/',start);
+  if(startRecords<0)throw Error('Care records missing');
+  const records='    match /displayNames/{uid} { allow read: if activeMember(); }\n'+beta.slice(startRecords);
   if(records.includes('request.auth != null')||records.includes('match /users/'))
     throw Error('Unexpected access path');
   return `rules_version = '2';
@@ -53,11 +47,8 @@ service cloud.firestore {
         && request.auth.token.auth_time * 1000 >
           grant().revokedAt.toMillis();
     }
-    function activeMember() { return approved() && role() != 'Family'; }
-    match /sharedCare/{id} {
-      allow read: if approved() && role() == 'Family' && resource.data.familyVisible == true;
-    }
-    function writer() { return activeMember(); }
+    function activeMember() { return approved() && grant().fullLog == true; }
+    function writer() { return activeMember() && role() != 'Family'; }
     function supervisor() { return activeMember() && role() in ['Administrator','Care Manager']; }
     match /access/{uid} {
       allow get: if approved() && request.auth.uid == uid;
@@ -81,24 +72,12 @@ export async function rehearsalPage(){
   }
   replace('demo-care-access',projectId);
   replace('Sign in to check administrator access.','Sign in for practice.');
-  replace(/<header>.*?<\/aside>/,'<header><h2>Care notes · Practice</h2></header><aside>Fictional entries only. Sign in again after ten minutes. Online sign-out closes your sessions on all devices.</aside>');
+  replace(/<header>.*?<\/aside>/,'<header><h2>Care records · Practice</h2></header><aside>Fictional entries only. Sign in again after ten minutes. Online sign-out closes your sessions on all devices.</aside>');
   replace('</style>', '#quick button:nth-child(n){flex:1 1 0}#quick{flex-wrap:nowrap}#quick button:last-child{background:#11695f}</style>');
-  // Exclude team provisioning and shift listeners from the notes-only build.
+  // Exclude team provisioning and shift listeners from the practice build.
   replace(/function openTeam[\s\S]*?function closeShared/, 'function closeShared');
-  replace('<button type=submit>Save ${E(kind)}',`\${kind==='entry'?'<label><input type=checkbox name=familyVisible> Share this note and future changes with family</label>':x.familyVisible?'<p>Family can see this change, including the reason.</p>':'<p>Care team only</p>'}<button type=submit>Save \${E(kind)}`);
-  replace("collection(db,'sharedCare'),{kind,", "collection(db,'sharedCare'),{kind,familyVisible:kind==='entry'?f.elements.familyVisible.checked:!!x.familyVisible,");
   replace('openTeam(user,role,live);','');
-  // Remove medicine and report controls together with their listeners.
-  replace(/stopMar=openMar[^\n]+/, 'selectDay=date=>{if(!date||!live())return false;useDay(date);return true;};');
-  replace(/\$\('sharedMar'\)\.nextElementSibling.id='sharedPrn';/,'');
-  replace(/fold\('sharedMar'.*\nfold\('sharedPrn'.*/,'');
-  replace(/links.push\(\['sharedMar'.*/,'');
-  replace(/<button id=jumpMar>.*<\/button>/,'<p style="margin:4px;padding:10px;background:#fff1d4;border-radius:8px">Use the agreed medication record.</p>');
-  replace(/ \$\('jumpMar'\).disabled=[\s\S]*?\n};/,'');
-  replace(/\$\{supervisor\?'<details class=fold id=gp>.*/,'');
-  replace(/ \$\('goReviews'\).onclick=.*\n \$\('goReport'\).onclick=.*/, " $('goReviews').remove(); $('goReport').remove();");
-  replace(/function openPrn\([\s\S]*?let temporarySession=false;/,'let temporarySession=false;');
-  replace('Signed in as ${E(role)}. Earlier records are separate.', 'Signed in as ${E(role)}. Practice notes only.');
+  replace('Signed in as ${E(role)}. Earlier records are separate.', 'Signed in as ${E(role)}. Fictional records only.');
 
   replace('const trustedBackend=true;', 'const trustedBackend=false;');
   replace('import {initializeAuth,','import {getMultiFactorResolver,TotpMultiFactorGenerator,initializeAuth,');
@@ -156,18 +135,14 @@ export async function rehearsalPage(){
       if(!current()||idleExpired||opened||!grantRole||!profileRole)return;
       if(grantRole!==profileRole||Date.now()>=expiry)return refuse();
       opened=true;
-      if(profileRole==='Family'){
-        const root=$('shared');
-        root.hidden=false;
-        stopTeam=(${familyView.toString()})({root,db,collection,query,where,onSnapshot});
-      }else openShared(user,profileRole);
+      openShared(user,profileRole);
       status('Practice only. Access ends at '+new Date(expiry).toLocaleTimeString('en-GB')+'.');
     };
     const stopGrant=onSnapshot(doc(db,'access',auth.currentUser.uid),{includeMetadataChanges:true},snapshot=>{
       if(!current()||idleExpired)return;
       if(snapshot.metadata.fromCache){if(opened)refuse();return;}
       const grant=snapshot.data();
-      if(grant?.uid!==user.uid || !(grant.revokedAt?.toMillis() < expiry-600000))return refuse();
+      if(grant?.fullLog!==true||grant.uid!==user.uid || !(grant.revokedAt?.toMillis() < expiry-600000))return refuse();
       if(!['Carer','Care Manager','Administrator','Family'].includes(grant.role)||(opened&&grant.role!==grantRole))return refuse();
       grantRole=grant.role;
       show();

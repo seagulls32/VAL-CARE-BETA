@@ -31,10 +31,10 @@ test('Spark carer and administrator handover, account separation, suspension and
   const list=db=>getDocsFromServer(collection(db,'sharedCare'));
   const admin=client();
   await assertFails(list(admin));
-  await seed('access/'+uid,{uid,role:'Administrator',revokedAt:Timestamp.fromMillis(0)});
+  await seed('access/'+uid,{uid,role:'Administrator',fullLog:true,revokedAt:Timestamp.fromMillis(0)});
   await list(admin);
-  await assertFails(getDocsFromServer(collection(admin,'marSchedules')));
-  await assertFails(getDocsFromServer(collection(admin,'prnEvents')));
+  await getDocsFromServer(collection(admin,'marSchedules'));
+  await getDocsFromServer(collection(admin,'prnEvents'));
   for(const db of [env.unauthenticatedContext().firestore(),client('other'),client(uid,now-601),client(uid,now+120),client(uid,now,'anonymous')]){
     await assertFails(list(db));
   }
@@ -94,12 +94,12 @@ test('Spark carer and administrator handover, account separation, suspension and
   const staffDb=client(staff);
   await seed('users/'+staff,{role:'Carer',active:true});
   await assertFails(list(staffDb));
-  await seed('access/'+staff,{uid:staff,role:'Carer',revokedAt:Timestamp.fromMillis(0)});
+  await seed('access/'+staff,{uid:staff,role:'Carer',fullLog:true,revokedAt:Timestamp.fromMillis(0)});
   await seed('displayNames/'+staff,{name:'Practice carer'});
   await seed('displayNames/'+uid,{name:'Practice administrator'});
   await assertFails(getDocFromServer(doc(staffDb,profile)));
-  await assertFails(getDocsFromServer(collection(staffDb,'marSchedules')));
-  await assertFails(getDocsFromServer(collection(staffDb,'prnEvents')));
+  await getDocsFromServer(collection(staffDb,'marSchedules'));
+  await getDocsFromServer(collection(staffDb,'prnEvents'));
   await assertFails(getDocFromServer(doc(staffDb,'access/'+uid)));
   await assertFails(updateDoc(doc(staffDb,'access/'+uid),{revokedAt:serverTimestamp()}));
   await assertFails(updateDoc(doc(staffDb,'access/'+staff),{role:'Administrator',revokedAt:serverTimestamp()}));
@@ -112,13 +112,15 @@ test('Spark carer and administrator handover, account separation, suspension and
   phone.on('pageerror',e=>errors.push(e.message));
   await phone.goto(page.url());
   await login(phone,staffEmail,staffPassword);
-  await phone.getByText('Care notes · Practice').waitFor();
+  await phone.getByText('Care records · Practice').waitFor();
   await phone.getByText(/Signed in as Carer/).waitFor();
   assert.equal(await phone.locator('#gp').count(),0);
-  assert.equal(await phone.locator('#jumpMar').count(),0);
-  await phone.getByText('Use the agreed medication record.').waitFor();
+  await phone.locator('#jumpMar').waitFor();
+
   assert.equal(await phone.locator('#quick').getByText('Admin').count(),0);
   await phone.locator('#quick').getByText('Write').click();
+  const date=await phone.locator('#sharedEdit [name=date]').inputValue();
+  await seed('marSchedules/practice',{name:'Fictional medicine',date,due:'09:00',dose:'Practice dose'});
   const readers=[];
   for(let i=0;i<2;i++){
     const email=randomUUID()+'@example.invalid',password=randomUUID();
@@ -126,21 +128,41 @@ test('Spark carer and administrator handover, account separation, suspension and
       method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password})});
     const {localId:id}=await signup.json();
     await seed('users/'+id,{role:'Family',active:true});
-    await seed('access/'+id,{uid:id,role:'Family',revokedAt:Timestamp.fromMillis(0)});
     const family=client(id);
+    const grant={uid:id,role:'Family',revokedAt:Timestamp.fromMillis(0)};
+    await seed('access/'+id,grant);
     await assertFails(list(family));
-    await assertFails(getDocFromServer(doc(family,'sharedCare',original.id)));
-    await assertFails(setDoc(doc(collection(family,'sharedCare')),{...original.data(),actor:id,createdAt:serverTimestamp(),familyVisible:true}));
+    await assertFails(getDocsFromServer(collection(family,'marSchedules')));
+    await seed('access/'+id,{...grant,fullLog:true});
+    await list(family);
+    await assertFails(setDoc(doc(collection(family,'sharedCare')),{...original.data(),actor:id,createdAt:serverTimestamp()}));
+    await assertFails(setDoc(doc(family,'marOutcomes/practice'),{actor:id,createdAt:serverTimestamp(),status:'Given',actual:'09:00',notes:''}));
     const view=await browser.newPage({viewport:{width:360,height:740}});
     view.setDefaultTimeout(6000);
     await view.goto(origin);
     await view.locator('[name=email]').fill(email);
     await view.locator('[name=password]').fill(password);
     await view.locator('#loginform button').click();
-    await view.getByText(/No entries shared/).waitFor();
+    await view.locator('#jumpDrink').waitFor();
+    await view.locator('#marRows [data-record="practice"]').waitFor({state:'attached'});
+    assert.equal(await view.locator('[data-dose],[data-correct]').count(),0);
     readers.push({view,id});
   }
-  await phone.locator('#sharedEdit [name=familyVisible]').check();
+  await phone.locator('#sharedEdit [name=category]').selectOption('Food & drink');
+  await phone.locator('#sharedEdit [name=fluid]').fill('180');
+  await phone.locator('#sharedEdit textarea[name=notes]').fill('Practice water');
+  await phone.getByRole('button',{name:'Save entry',exact:true}).click();
+  for(const screen of [page,...readers.map(r=>r.view)])
+    await screen.locator('#jumpDrink').getByText('180 ml').waitFor();
+  await phone.locator('#jumpMar').click();
+  phone.on('dialog',dialog=>dialog.accept());
+  await phone.locator('[data-dose="practice"]').click();
+  await phone.locator('#marOutcome select').selectOption('Refused');
+  await phone.locator('#marOutcome textarea').fill('Practice only');
+  await phone.locator('#marOutcome button').click();
+  for(const screen of [page,...readers.map(r=>r.view)])
+    await screen.locator('#marRows [data-record="practice"] .outcome').filter({hasText:'Refused'}).waitFor({state:'attached'});
+  await phone.locator('#quick').getByText('Write').click();
   const handover='Practice only. Afternoon handover completed.';
   assert.equal(await phone.locator('#team').count(),0);
   await phone.locator('#sharedEdit textarea[name=notes]').fill(handover);
@@ -156,7 +178,7 @@ test('Spark carer and administrator handover, account separation, suspension and
   assert.ok(registration.ok);
   const {localId:managerId}=await registration.json();
   await seed('users/'+managerId,{role:'Care Manager',active:true});
-  await seed('access/'+managerId,{uid:managerId,role:'Care Manager',revokedAt:Timestamp.fromMillis(0)});
+  await seed('access/'+managerId,{uid:managerId,role:'Care Manager',fullLog:true,revokedAt:Timestamp.fromMillis(0)});
   const manager=await browser.newPage({viewport:{width:360,height:740}});
   manager.setDefaultTimeout(7000);
   manager.on('pageerror',e=>errors.push(e.message));
@@ -172,15 +194,16 @@ test('Spark carer and administrator handover, account separation, suspension and
   const resolution=await getDocFromServer(doc(staffDb,'handoverResolutions',added.id));
   assert.equal(resolution.data().actor,managerId);
   for(const {view} of readers){
-    await view.getByText(handover,{exact:true}).waitFor();
-    assert.equal(await view.getByText(note,{exact:true}).count(),0);
+    await view.locator('#quick').getByText('Notes',{exact:true}).click();
+    await view.locator('#sharedList').getByText(handover,{exact:true}).waitFor();
+    await view.locator('#sharedList').getByText(note,{exact:true}).waitFor();
     assert.equal(await view.locator('#sharedEdit').count(),0);
   }
   const correction={...added.data(),kind:'correction',reason:'Practice edit',target:added.id,createdAt:serverTimestamp(),notes:'Updated practice entry'};
-  await assertFails(setDoc(doc(collection(staffDb,'sharedCare')),{...correction,familyVisible:false}));
+  await assertFails(setDoc(doc(collection(staffDb,'sharedCare')),{...correction,actor:uid}));
   await setDoc(doc(collection(staffDb,'sharedCare')),correction);
   for(const {view,id} of readers){
-    await view.getByText(/Updated practice entry/).waitFor();
+    await view.locator('#sharedList').getByText('Updated practice entry',{exact:true}).waitFor();
     await seed('users/'+id,{role:'Family',active:false});
     await view.locator('#loginform').waitFor();
     assert.equal(await view.getByText(/Updated practice entry/).count(),0);
@@ -238,7 +261,7 @@ test('strict rules bind each login to the approved email and authenticator',asyn
   assert.equal(process.env.FIRESTORE_EMULATOR_HOST,'127.0.0.1:8080');
   const env=await initializeTestEnvironment({projectId,firestore:{rules:await rehearsalRules()}});
   t.after(()=>env.cleanup());
-  for(const role of ['Administrator','Care Manager','Carer']){
+  for(const role of ['Administrator','Care Manager','Carer','Family']){
     const uid=randomUUID(),email=uid+'@example.invalid',factorId=randomUUID();
     const seed=(path,value)=>env.withSecurityRulesDisabled(ctx=>setDoc(doc(ctx.firestore(),path),value));
     const session=(claims={},factor={})=>env.authenticatedContext(uid,{
@@ -250,8 +273,16 @@ test('strict rules bind each login to the approved email and authenticator',asyn
     const approved=session();
     await seed('users/'+uid,{active:true,role});
     await assertFails(notes(approved));
-    const grant={uid,role,email,factorId,revokedAt:Timestamp.fromMillis(0)};
+    const grant={uid,role,email,factorId,fullLog:true,revokedAt:Timestamp.fromMillis(0)};
+    await seed('access/'+uid,{...grant,fullLog:false});
+    await assertFails(notes(approved));
+    await assertFails(getDocsFromServer(collection(approved,'marSchedules')));
     await seed('access/'+uid,grant);
+    if(role==='Family'){
+      await seed('marSchedules/strict',{name:'Practice only',date:'2026-01-01',due:'10:00',dose:'Practice dose'});
+      await assertFails(setDoc(doc(approved,'marOutcomes/strict'),{actor:uid,createdAt:serverTimestamp(),status:'Given',actual:'10:00',notes:''}));
+      await assertFails(setDoc(doc(collection(approved,'sharedCare')),{actor:uid,createdAt:serverTimestamp(),category:'Sleep',notes:'Practice',fluid:0,date:'2026-01-01',time:'10:00',kind:'entry',target:'',reason:''}));
+    }
     await notes(approved);
     await assertFails(notes(session({email_verified:false})));
     await assertFails(notes(session({email:'changed@example.invalid'})));
@@ -261,7 +292,7 @@ test('strict rules bind each login to the approved email and authenticator',asyn
     const changed=session({},{second_factor_identifier:replacement});
     await assertFails(notes(changed));
     await assertFails(updateDoc(doc(approved,'access/'+uid),{factorId:replacement,revokedAt:serverTimestamp()}));
-    await assertFails(getDocsFromServer(collection(approved,'marSchedules')));
+    await getDocsFromServer(collection(approved,'marSchedules'));
     await seed('access/'+uid,{...grant,factorId:replacement});
     await assertFails(notes(approved));
     await notes(changed);
