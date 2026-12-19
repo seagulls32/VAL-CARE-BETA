@@ -1,0 +1,65 @@
+import {initializeApp} from './firebase-app.js';
+import {initializeAuth,inMemoryPersistence,signInWithEmailAndPassword,
+  multiFactor,TotpMultiFactorGenerator,signOut,getMultiFactorResolver} from './firebase-auth.js';
+import {enrolAuthenticator} from './enrol.js';
+import {authenticatorPrompt} from './challenge.js';
+
+const progress=document.querySelector('#progress'),form=document.querySelector('form');
+const again=document.querySelector('#again');
+again.onclick=()=>location.reload();
+const messages={
+  'verified-login-required':'Verify your care account email first.',
+  'already-enrolled':'An authenticator is already registered. No changes made.',
+  'expired':'Setup expired. Start again.',
+  'cancelled':'Setup cancelled.',
+  'enrolled':'Authenticator enrolled. Start a fresh sign-in and use the next code to check it.',
+  'unconfirmed':'Setup unconfirmed. Check two-step sign-in before trying setup again.'
+};
+async function prepare(){
+  if(!/^https:\/\/care-records-live--factor-[a-z0-9-]+\.web\.app$/.test(location.origin))throw Error();
+  const response=await fetch('/__/firebase/init.json',{cache:'no-store',redirect:'error',credentials:'omit'});
+  if(!response.ok)throw Error();
+  const {apiKey,projectId}=await response.json();
+  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(apiKey));
+  const hash=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
+  if(projectId!=='care-records-live'||hash!=='cc62e6e57f630f3bda82e1bfb4f9f057ae96c8ac58d867e2326f220c637f2c70')throw Error();
+  const auth=initializeAuth(initializeApp({apiKey,projectId}),{persistence:inMemoryPersistence});
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    if(form.hidden)return;
+    const setup=event.submitter?.id==='start';
+    form.hidden=true;
+    progress.textContent='Checking your sign-in…';
+    try{
+      try{
+        const login=signInWithEmailAndPassword(auth,form.elements[0].value.trim(),form.elements[1].value);
+        form.reset();
+        await login;
+      }catch(error){
+        if(error.code!=='auth/multi-factor-auth-required')throw error;
+        await authenticatorPrompt(getMultiFactorResolver(auth,error),TotpMultiFactorGenerator);
+        const {claims}=await auth.currentUser.getIdTokenResult();
+        if(!claims.email_verified||claims.firebase?.sign_in_second_factor!=='totp')throw Error();
+        progress.textContent='Two-step sign-in confirmed. Close this tab.';
+        return;
+      }
+      if(!setup){
+        progress.textContent='Password accepted. Two-step sign-in was not confirmed. Choose Set up authenticator on a fresh sign-in.';
+        return;
+      }
+      progress.textContent='Follow the setup instructions.';
+      const result=await enrolAuthenticator(auth,{multiFactor,TotpMultiFactorGenerator,signOut});
+      progress.textContent=messages[result];
+    }catch{
+      progress.textContent='Sign-in or setup could not be confirmed. Check your details and connection.';
+    }finally{
+      form.reset();
+      try{await signOut(auth);again.hidden=false;}
+      catch{progress.textContent='Sign-out unconfirmed. Close this tab.';}
+    }
+  };
+  window.addEventListener('pagehide',()=>form.reset());
+  form.hidden=false;
+  progress.textContent='';
+}
+prepare().catch(()=>{progress.textContent='Site check failed. Close this tab.';});

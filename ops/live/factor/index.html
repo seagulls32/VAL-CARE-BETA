@@ -1,0 +1,28 @@
+<!doctype html><html lang="en-GB">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Care records | Authenticator</title>
+<style>
+body{background:#edf3f5;color:#214652;font:1rem/1.5 system-ui;margin:0;padding:5vw}
+main{max-width:26rem;margin:auto;border-top:6px solid #19756d;border-radius:12px;background:white;padding:20px}
+h1{font-size:1.5rem;line-height:1.2}strong{color:#176a63}
+input,button{box-sizing:border-box;display:block;margin:8px 0 16px;padding:12px;width:100%;font:inherit;border-radius:8px;border:1px solid #456}
+button{background:#12655e;color:white;border:none;font-weight:600}
+dialog::backdrop{background:#102732aa}dialog{overflow-wrap:anywhere}
+[role=status]{font-weight:600}
+</style>
+<main><strong>Care records</strong><h1>Authenticator setup</h1>
+<p>Use your verified care login. Keep your authenticator and recovery options available. Care records stay closed.</p>
+<p>Never share your password, setup key or codes. Avoid screenshots.</p>
+<p role="status" id="progress">Checking the site…</p>
+<form hidden method="post">
+<label>Care account email<input type="email" required autocomplete="username" autocapitalize="none"></label>
+<label>Care app password<input type="password" required autocomplete="current-password"></label>
+<button>Check two-step sign-in</button>
+<button id="start">Set up authenticator</button>
+</form>
+<button id="again" hidden>Start a fresh sign-in</button>
+</main>
+<script type="module" src="./setup.js"></script>
+</html>
