@@ -56,9 +56,16 @@ async function prepare(){
         await login;
       }catch(error){
         if(error.code!=='auth/multi-factor-auth-required')throw error;
-        await authenticatorPrompt(getMultiFactorResolver(auth,error),TotpMultiFactorGenerator);
+        const resolver=getMultiFactorResolver(auth,error);
+        const factor=resolver.hints.find(h=>h.factorId===TotpMultiFactorGenerator.FACTOR_ID);
+        await authenticatorPrompt(resolver,TotpMultiFactorGenerator);
         const {claims}=await auth.currentUser.getIdTokenResult();
-        if(!claims.email_verified||claims.firebase?.sign_in_second_factor!=='totp')throw Error();
+        if(claims.email_verified!==true||claims.firebase?.sign_in_provider!=='password'||
+          claims.firebase?.sign_in_second_factor!=='totp'||!factor?.uid||
+          claims.firebase.second_factor_identifier!==factor.uid){
+          progress.textContent='Sign-in details did not match the access requirements. Contact the administrator. Keep your authenticator entry.';
+          return;
+        }
         progress.textContent='Two-step sign-in confirmed. Close this tab.';
         return;
       }

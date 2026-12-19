@@ -15,12 +15,12 @@ test('preview uses Firebase SDK for explicit enrolment and fresh MFA sign-in onl
   const origin='https://care-records-live--factor-xyz.web.app';
   const key='fictional',projectId='care-records-live',email='example@example.invalid';
   const errors=[],calls=[];
-  let enrolled=false,verified=false;
+  let enrolled=false,verified=false,factorId='other';
   const time=Math.floor(Date.now()/1000);
   const info={mfaEnrollmentId:'practice',totpInfo:{},enrolledAt:new Date().toISOString()};
   const encode=value=>Buffer.from(JSON.stringify(value)).toString('base64url');
   const token=()=>encode({alg:'none'})+'.'+encode({sub:'example',email_verified:verified,auth_time:time,iat:time,exp:time+3600,
-    firebase:{sign_in_provider:'password',...(enrolled?{sign_in_second_factor:'totp'}:{})}})+'.';
+    firebase:{sign_in_provider:'password',...(enrolled?{sign_in_second_factor:'totp',second_factor_identifier:factorId}:{})}})+'.';
   const credentials=()=>({idToken:token(),refreshToken:'fictional',expiresIn:'3600',localId:'example',email});
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',async route=>{
@@ -97,6 +97,11 @@ test('preview uses Firebase SDK for explicit enrolment and fresh MFA sign-in onl
   await page.getByText(/Authenticator enrolled/).waitFor();
   await login('Check two-step sign-in');
   await page.getByLabel('Six-digit code').fill('123456');
+  await page.getByText('Verify code').click();
+  await page.getByText(/did not match the access requirements/).waitFor();
+  factorId=info.mfaEnrollmentId;
+  await login('Check two-step sign-in');
+  await page.getByLabel('Six-digit code').fill('234567');
   await page.getByText('Verify code').click();
   await page.getByText(/Two-step sign-in confirmed/).waitFor();
   assert.equal(await page.evaluate(()=>localStorage.length+sessionStorage.length),0);
