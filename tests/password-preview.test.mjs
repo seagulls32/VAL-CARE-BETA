@@ -34,6 +34,7 @@ test('beta phone password check keeps submit visible and signs out before repeat
     if(!url.pathname.endsWith('accounts:signInWithPassword')){errors.push(url.pathname);return route.abort()}
     assert.equal(req.postDataJSON().email,email);
     count++;
+    if(req.postDataJSON().password==='stale')return route.fulfill({headers:cors,status:400,json:{error:{message:'INVALID_LOGIN_CREDENTIALS'}}});
     const encode=x=>Buffer.from(JSON.stringify(x)).toString('base64url'),now=Math.floor(Date.now()/1000);
     const idToken=encode({alg:'none'})+'.'+encode({sub:'example',email_verified:true,auth_time:now,iat:now,exp:now+3600,firebase:{sign_in_provider:'password'}})+'.';
     return send({idToken,refreshToken:'fictional',expiresIn:'3600',localId:'example',email});
@@ -45,7 +46,7 @@ test('beta phone password check keeps submit visible and signs out before repeat
     const password=page.getByLabel('Password',{exact:true});
     await password.waitFor();
     assert.equal(await password.getAttribute('autocomplete'),'current-password');
-    await page.getByLabel('Email',{exact:true}).fill(email);
+    await page.getByLabel('Email',{exact:true}).fill(i?email.toUpperCase():email);
     await password.fill('fictional');
     await page.setViewportSize({width:360,height:300});
     await page.waitForFunction(()=>document.querySelector('form button').getBoundingClientRect().bottom<=innerHeight);
@@ -56,5 +57,18 @@ test('beta phone password check keeps submit visible and signs out before repeat
     if(!i)await page.getByRole('button',{name:'Try saved sign-in'}).tap();
   }
   assert.equal(count,2);
+  await page.goto(origin);
+  const submit=page.getByRole('button',{name:'Sign in',exact:true});
+  await page.getByLabel('Email',{exact:true}).fill('fixture@gmail.com');
+  await submit.tap();
+  await page.getByText(/Address check failed/).waitFor();
+  await page.getByLabel('Email',{exact:true}).fill(email);
+  await submit.tap();
+  await page.getByText(/Password field is empty/).waitFor();
+  assert.equal(count,2);
+  await page.getByLabel('Password',{exact:true}).fill('stale');
+  await submit.tap();
+  await page.getByText(/Firebase rejected the sign-in details/).waitFor();
+  assert.equal(count,3);
   assert.deepEqual(errors,[]);
 });
