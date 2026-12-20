@@ -7,7 +7,7 @@ const read=name=>readFile(new URL(name,import.meta.url),'utf8');
 const project='care-records-live';
 const origin='https://'+project+'.web.app';
 const pin=s=>s.replaceAll('demo-spark-care',project)
-  .replaceAll('practice-invite-worker','care-invite-worker');
+  .replaceAll('practice-invite-worker','care-invite-worker-v2');
 
 export async function candidate(config){
   // accessPage checks the full registered configuration digest.
@@ -36,6 +36,9 @@ export async function candidate(config){
   const rules=pin(await rehearsalRules());
   const worker=pin(await read('../spark/timer/Invites.gs'))
     .replace('Isolated test project, never production.','Restricted invitation account only.')
+    .replace('const props=PropertiesService.getScriptProperties();','const props=PropertiesService.getUserProperties();')
+    .replace("props.getProperty('TEST_WORKER_EMAIL')","'care-invite-worker-v2@care-records-live.invalid'")
+    .replace('TEST_WORKER_PASSWORD','CARE_V2_PASSWORD')
     .replaceAll('TEST_','CARE_').replaceAll('Test ','Care ');
   for(const page of [index,setup]){
     if(!page.includes(origin)||!page.includes(JSON.stringify(config))||

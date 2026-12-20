@@ -19,7 +19,7 @@ test('registered dashboard and worker agree on restricted live target',async()=>
   assert.ok(index.includes("doc(db,'inviteRequests',user.uid)"));
   assert.ok(index.includes('Samsung Pass'));
   assert.ok(index.includes("role==='Administrator'"));
-  assert.ok(worker.includes('CARE_WORKER_PASSWORD'));
-  for(const text of [rules,worker])assert.ok(text.includes("'care-invite-worker'"));
+  assert.ok(worker.includes('CARE_V2_PASSWORD')&&worker.includes('getUserProperties()')&&!worker.includes('CARE_WORKER_PASSWORD'));
+  for(const text of [rules,worker])assert.ok(text.includes("'care-invite-worker-v2'"));
   assert.ok(rules.includes("sign_in_second_factor == 'totp'"));
 });

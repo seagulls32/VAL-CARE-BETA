@@ -34,8 +34,10 @@ The default locked site and deny-all rules remain in place.
 The private Apps Script files require a separate restricted execution identity with only
 Firebase Authentication lookup and creation rights, without Firestore IAM access.
 Never grant the script the owner's Google permissions. Use a dedicated Firebase Auth
-worker with UID `care-invite-worker` and boolean invitationWorker claim. Its private
-script properties are CARE_WEB_KEY, CARE_WORKER_EMAIL and CARE_WORKER_PASSWORD.
+worker with UID `care-invite-worker-v2` and boolean invitationWorker claim. After disabling
+the original worker, run Prepare.gs manually as the restricted trigger owner. It checks
+CARE_WEB_KEY and saves CARE_V2_PASSWORD in that user’s private properties. Verify the
+replacement identity separately before granting its claim. Never reactivate the old login.
 Keep the script private, without a web endpoint. The pollInvites time trigger must run
 within the ten-minute login window. Check queue completion and delivery with a controlled
 account before relying on it. Packaging creates no accounts or triggers.
