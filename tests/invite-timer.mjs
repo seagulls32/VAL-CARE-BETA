@@ -17,7 +17,7 @@ function request(url,body,method=body?'POST':'GET',token='owner'){
 }
 const db=(path,data,method)=>request('http://127.0.0.1:8080/v1/'+root+path,data,method);
 const auth='http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/';
-let env,app,token;
+let env,app,token,settings;
 const worker=(path,data)=>request('http://127.0.0.1:8080/v1/'+root+path,data,undefined,token);
 before(async()=>{
   assert.equal(process.env.FIRESTORE_EMULATOR_HOST,'127.0.0.1:8080');
@@ -25,6 +25,7 @@ before(async()=>{
   env=await initializeTestEnvironment({projectId,firestore:{rules:await rehearsalRules()}});
   app=initializeApp({projectId});
   const admin=getAuth(app),uid='practice-invite-worker',email=randomUUID()+'@example.invalid',password=randomUUID()+'Aa1!';
+  settings={TEST_WORKER_EMAIL:email,TEST_WORKER_PASSWORD:password,TEST_WEB_KEY:'demo-key'};
   await admin.createUser({uid,email,password});
   const signIn=()=>request(auth+'accounts:signInWithPassword?key=demo-key',{email,password,returnSecureToken:true}).idToken;
   token=signIn();
@@ -147,4 +148,53 @@ test('timer adapter keeps Google OAuth out of Firestore and refuses unexpected w
   uid='wrong';
   assert.throws(poll);
   assert.equal(reads,2);
+});
+
+test('poll twice through the Apps Script entry point with one fictional password email',async()=>{
+  await env.clearFirestore();
+  const uid=randomUUID(),email=uid+'@example.invalid',target=randomUUID()+'@example.invalid';
+  const profile={role:str('Care Manager'),email:str(email),active:yes};
+  const seed=(path,fields)=>db('/'+path+'/'+uid,{fields},'PATCH');
+  seed('users',profile);
+  seed('access',{...profile,uid:str(uid),factorId:str('fixture'),fullLog:yes,revokedAt:{timestampValue:new Date(0).toISOString()}});
+  const now=Date.now();
+  seed('inviteRequests',{actor:str(uid),name:str('Practice'),email:str(target),role:str('Carer'),
+    createdAt:{timestampValue:new Date(now).toISOString()},login:{integerValue:String(Math.floor(now/1000))},factorId:str('fixture')});
+  const warnings=[];
+  const poll=runInNewContext(readFileSync('ops/spark/timer/Invites.gs','utf8')+'\npollInvites',{
+    console:{warn:m=>warnings.push(m)},Utilities:{getUuid:randomUUID},
+    PropertiesService:{getScriptProperties:()=>({getProperty:k=>settings[k]})},
+    ScriptApp:{getOAuthToken:()=> 'mock-google'},
+    UrlFetchApp:{fetch(url,options){
+      const {hostname,pathname,search}=new URL(url);
+      const body=options.payload?JSON.parse(options.payload):undefined;
+      const bearer=options.headers.Authorization;
+      let result;
+      if(hostname==='firestore.googleapis.com'){
+        assert.ok(bearer?.startsWith('Bearer ey'));
+        result=request('http://127.0.0.1:8080'+pathname+search,body,undefined,bearer.slice(7));
+      }else{
+        assert.equal(hostname,'identitytoolkit.googleapis.com');
+        if(pathname.startsWith('/v1/projects/')){
+          assert.equal(bearer,'Bearer mock-google');
+          if(pathname.endsWith('accounts:lookup')){
+            assert.equal(body.localId[0],uid);
+            result={users:[{localId:uid,email,emailVerified:true,mfaInfo:[{totpInfo:{},mfaEnrollmentId:'fixture'}]}]};
+          }else result=request(auth+'projects/'+projectId+'/accounts',body);
+        }else{
+          assert.equal(bearer,undefined);
+          result=request(auth+pathname.slice(4)+search,body,undefined,'');
+        }
+      }
+      return {getResponseCode:()=>200,getContentText:()=>JSON.stringify(result)};
+    }}
+  });
+  poll();
+  poll();
+  assert.equal(warnings.length,0);
+  const messages=request('http://127.0.0.1:9099/emulator/v1/projects/'+projectId+'/oobCodes').oobCodes;
+  assert.equal(messages.filter(m=>m.email===target&&m.requestType==='PASSWORD_RESET').length,1);
+  const account=await getAuth(app).getUserByEmail(target);
+  assert.equal(db('/users/'+account.uid).fields.pending.booleanValue,true);
+  assert.throws(()=>db('/access/'+account.uid));
 });
