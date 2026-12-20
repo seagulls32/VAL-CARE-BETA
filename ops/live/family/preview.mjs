@@ -11,12 +11,12 @@ const channel='familycheck',day=86400000;
 const check=(ok,msg)=>{if(!ok)throw Error(msg)};
 const pinned={
   'ops/live/family/build.mjs':'71523d3f52b316d27c4e773deccd48ba5c99816bd40b1581bff98e2758ecaf30',
-  'ops/live/family/rules.mjs':'69b25fba89bd5757a30b8ff2d98fcc85a9b0796fe8d83a63302c3f4c134e8a48',
-  'ops/live/family/index.html':'c040ea58c65bae6543141224aca3a123fa720bc03062181082d256b0f3ed10d3',
+  'ops/live/family/rules.mjs':'be28f9a39ab985a04736687fc7f2a51cfe446974e24e4e5db15fe4c6e86bc9c6',
+  'ops/live/family/index.html':'e3f9ec44d1b318652dbcd77ff7a681b14b31644a8d53df86e9eeebb72e38f05a',
   'ops/live/family/invite.mjs':'9f0638e08f7b225e433930d78382ec347ba1ad675f963dba06eb42e9f4e6ad86',
   'ops/live/invitations-only.mjs':'fac759c672793a929ddfed67259ff01ac8555e3f314b45597d7eeb67caa5958b',
   'ops/live/firebase.json':'20aa1484e673f7c2be6c4d987a3c27e82bd496cef8a6383e9e29f17fd2134a15',
-  'ops/spark/accounts.mjs':'7ad45fa42f7b711ba530988dcd0da9195038e7b2777963d8ebd2c83ff05d9989',
+  'ops/spark/accounts.mjs':'e56200eb1a821645f849777824dc3751084e130aa32f1be03a4134472f4576dd',
   'ops/spark/phone-login.mjs':'d2da8e8013abddaab70838e4fb99928c80ad7762c146d5435af511b632c8137b',
   'ops/spark/challenge.mjs':'30a91d78fa51b1e94f4bff7cebd0e78a102d65d5cf3e7d5b6e6f50c19f31e6e2',
 };
@@ -26,7 +26,7 @@ export async function prepare(){
   process.chdir(work);
   for(const dir of ['ops/live/family','ops/spark','hosting'])mkdirSync(dir,{recursive:true});
   for(const [file,digest] of Object.entries(pinned)){
-    const bytes=curl('https://raw.githubusercontent.com/seagulls32/VAL-CARE-BETA/650b1bcfdac674c417fdfcd7e13fe168918a4fa6/'+file);
+    const bytes=curl('https://raw.githubusercontent.com/seagulls32/VAL-CARE-BETA/1acb9b1341d17459f8962a843e9fc8982e754ac2/'+file);
     check(createHash('sha256').update(bytes).digest('hex')===digest,'Source check');
     writeFileSync(file,bytes);
   }
@@ -53,17 +53,26 @@ export async function launch({rules,familyRules,request,deploy,verify}){
     return {name:ref.rulesetName,content:files[0].content.trim()};
   }
   const before=await current();
+  let cutoff,previousUrl;
   if(before.content!==rules.trim()){
     const expiry=Number(before.content.match(/request.time.toMillis\(\) < (\d{13});/)?.[1]);
-    check(expiry>Date.now()&&before.content===familyRules(expiry).trim(),'Existing rules differ');
+    check(expiry>Date.now()&&expiry<=Date.now()+day,'Preview expired or unexpected rules');
+    const upgrade=before.content===familyRules(expiry,true).trim();
+    check(upgrade||before.content===familyRules(expiry).trim(),'Existing rules differ');
     const existing=await request('https://firebasehosting.googleapis.com/v1beta1/sites/'+project+'/channels/'+channel);
-    check(Date.parse(existing.expireTime)>=expiry,'Preview expired');
-    await verify(existing.url);
-    return existing.url;
+    check(Date.parse(existing.expireTime)>Date.now(),'Preview expired');
+    if(!upgrade){
+      await verify(existing.url);
+      return existing.url;
+    }
+    previousUrl=existing.url;
+    cutoff=Math.min(expiry,Date.parse(existing.expireTime));
+    check(cutoff>Date.now()+600000,'Too close to expiry');
   }
   const started=Date.now();
-  const {url,expireTime}=await deploy();
-  const expiry=Math.min(Date.parse(expireTime),started+day);
+  const {url,expireTime}=await deploy(cutoff);
+  check(!previousUrl||previousUrl===url,'Unexpected channel');
+  const expiry=Math.min(Date.parse(expireTime),started+day,cutoff??Infinity);
   check(expiry>Date.now()&&Date.parse(expireTime)<=Date.now()+day+60000,'Check channel expiry');
   await verify(url);
   const content=familyRules(expiry);
@@ -88,10 +97,11 @@ async function main(){
     check(res.ok,'Project check HTTP '+res.status);
     return res.json();
   };
-  const deploy=()=>{
+  const deploy=cutoff=>{
+    const ttl=cutoff?Math.floor((cutoff-Date.now())/60000)+'m':'24h';
     console.log('Publishing the temporary sign-in page…');
     const out=execFileSync('npx',['--yes','firebase-tools@15.39.0','hosting:channel:deploy',channel,
-      '--project',project,'--expires','24h','--no-authorized-domains','--non-interactive','--json'],
+      '--project',project,'--expires',ttl,'--no-authorized-domains','--non-interactive','--json'],
       {cwd:stage.dir,encoding:'utf8',maxBuffer:8e6,stdio:['ignore','pipe','inherit']});
     return JSON.parse(out).result[project];
   };
@@ -102,7 +112,8 @@ async function main(){
         const options={redirect:'error',signal:AbortSignal.timeout(8000)};
         const page=await fetch(url+'/',options);
         const config=await fetch(url+'/__/firebase/init.json',options);
-        if(page.ok&&config.ok&&(await config.json()).projectId===project&&
+        const panel=await fetch(url+'/accounts.mjs',options);
+        if(panel.ok&&(await panel.text())===readFileSync(join(stage.dir,'public/accounts.mjs'),'utf8')&&page.ok&&config.ok&&(await config.json()).projectId===project&&
           (await page.text())===readFileSync(join(stage.dir,'public/index.html'),'utf8'))return;
       }catch{}
       await new Promise(r=>setTimeout(r,4000));

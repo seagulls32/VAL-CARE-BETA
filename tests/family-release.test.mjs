@@ -44,3 +44,11 @@ test('rejects unknown or changed access and failed page checks',async()=>{
     const f=fixture(input);await assert.rejects(f.run);assert.ok(!f.events.includes('PATCH'));
   }
 });
+test('updates the existing role choice without extending the original window',async()=>{
+  const until=Date.now()+3600000;
+  const f=fixture({initial:familyRules(until,true)});
+  await f.run();
+  assert.equal(f.content(),familyRules(until));
+  await f.run();
+  assert.deepEqual(f.events,['channel','verify','POST','PATCH','verify']);
+});
