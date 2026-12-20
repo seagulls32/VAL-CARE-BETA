@@ -1,19 +1,26 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
+import {execFileSync} from 'node:child_process';
+import {readFile,rm,readdir} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {chromium} from 'playwright-core';
 
-test('preview uses Firebase SDK for explicit enrolment and fresh MFA sign-in only',async t=>{
-  const root='ops/live/factor/';
+for(const beta of [false,true])test((beta?'beta':'live')+' preview uses Firebase SDK for explicit enrolment and fresh MFA sign-in only',async t=>{
+  const root=beta?execFileSync('bash',['ops/spark/beta-preview.sh','--local-test'],{encoding:'utf8'}).trim().split('\n').at(-1)+'/':'ops/live/factor/';
+  if(beta){
+    assert.match(root,/^\/tmp\/tmp\.[a-zA-Z0-9]+\/$/);
+    t.after(()=>rm(root,{recursive:true}));
+    assert.deepEqual((await readdir(root+'public')).sort(),['challenge.js','enrol.js','firebase-app.js','firebase-auth.js','index.html','setup.js']);
+  }
   const {hosting}=JSON.parse(await readFile(root+'firebase.json'));
+  if(beta)assert.equal(hosting.site,'val-care-beta');
   const headers=Object.fromEntries(hosting.headers[0].headers.map(h=>[h.key,h.value]));
   const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined});
   t.after(()=>browser.close());
   const page=await browser.newPage({viewport:{width:360,height:740}});
   page.setDefaultTimeout(4500);
-  const origin='https://care-records-live--factor-xyz.web.app';
-  const key='fictional',projectId='care-records-live',email='example@example.invalid';
+  const origin=beta?'https://val-care-beta--firstlogin-xyz.web.app':'https://care-records-live--factor-xyz.web.app';
+  const key='fictional',projectId='care-records-live',email=beta?'fixture+caretest@gmail.com':'example@example.invalid';
   const errors=[],calls=[];
   let enrolled=false,verified=false,factorId='other';
   const time=Math.floor(Date.now()/1000);
@@ -27,7 +34,7 @@ test('preview uses Firebase SDK for explicit enrolment and fresh MFA sign-in onl
     const req=route.request(),url=new URL(req.url());
     if(url.origin===origin||url.origin==='https://care-records-live.web.app'){
       if(url.pathname==='/__/firebase/init.json')return route.fulfill({json:{projectId,apiKey:key}});
-      const file={'/':root+'index.html','/setup.js':root+'setup.js','/challenge.js':'ops/spark/challenge.mjs',
+      const file=beta?root+'public/'+(url.pathname==='/'?'index.html':url.pathname.slice(1)):{'/':root+'index.html','/setup.js':root+'setup.js','/challenge.js':'ops/spark/challenge.mjs',
         '/enrol.js':'ops/spark/enrol.mjs','/firebase-app.js':'hosting/firebase-app.js','/firebase-auth.js':'hosting/firebase-auth.js'}[url.pathname];
       if(!file)return route.abort();
       const body=(await readFile(file,'utf8')).replace('cc62e6e57f630f3bda82e1bfb4f9f057ae96c8ac58d867e2326f220c637f2c70',createHash('sha256').update(key).digest('hex'));
@@ -58,6 +65,12 @@ test('preview uses Firebase SDK for explicit enrolment and fresh MFA sign-in onl
   await page.goto('https://care-records-live.web.app');
   await page.getByText(/Site check failed/).waitFor();
   await page.goto(origin);
+  if(beta){
+    await page.getByLabel('Care account email').fill('other@example.invalid');
+    await page.getByLabel('Care app password').fill('fictional');
+    await page.locator('#start').click();
+    assert.deepEqual(calls,[]);
+  }
   await page.getByLabel('Care account email').fill(email);
   await page.getByText('Need another password setup email?').click();
   page.once('dialog',dialog=>dialog.dismiss());
