@@ -47,6 +47,16 @@ test('beta phone password check keeps submit visible and signs out before repeat
     await password.waitFor();
     assert.equal(await password.getAttribute('autocomplete'),'current-password');
     await page.getByLabel('Email',{exact:true}).fill(i?email.toUpperCase():email);
+    await password.fill('stale');
+    await password.press('Enter');
+    await page.locator('form').evaluate(form=>{
+      form.requestSubmit();
+      form.querySelector('button').click();
+    });
+    assert.equal(await password.inputValue(),'stale');
+    assert.ok(await password.isEditable());
+    assert.ok(await page.getByLabel('Email',{exact:true}).isEditable());
+    assert.equal(count,i);
     await password.fill('fictional');
     await page.setViewportSize({width:360,height:300});
     await page.waitForFunction(()=>document.querySelector('form button').getBoundingClientRect().bottom<=innerHeight);

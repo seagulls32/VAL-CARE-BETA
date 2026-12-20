@@ -11,8 +11,10 @@ function start(){
   again.onclick=()=>location.reload();
   window.addEventListener('pagehide',()=>form.reset());
   form.noValidate=true;
-  form.onsubmit=async event=>{
-    event.preventDefault();
+  // Password managers may submit immediately when they fill both fields.
+  form.onsubmit=event=>event.preventDefault();
+  button.onclick=async event=>{
+    if(!event.isTrusted)return;
     if(button.disabled||form.hidden)return;
     const address=form.elements.email,secret=form.elements.password;
     const email=address.value.trim().toLowerCase();
