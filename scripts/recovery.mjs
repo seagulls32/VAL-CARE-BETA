@@ -1,5 +1,5 @@
 import {isDeepStrictEqual} from 'node:util';
-import {collections,collectSnapshot} from './backup-snapshot.mjs';
+import {collections,legacyCollections,collectSnapshot} from './backup-snapshot.mjs';
 
 const encode=path=>path.split('/').map(encodeURIComponent).join('/');
 export function reader(base,token,request=fetch){
@@ -17,8 +17,8 @@ export function reader(base,token,request=fetch){
 
 // Restore only into the dedicated local drill database. Never accept a target URL.
 export async function restoreDrill(snapshot){
-  if(snapshot.version!==2 || !Number.isFinite(Date.parse(snapshot.readTime)))throw Error('Unsupported snapshot');
-  const paths=[...collections];
+  if(![2,3].includes(snapshot.version) || !Number.isFinite(Date.parse(snapshot.readTime)))throw Error('Unsupported snapshot');
+  const paths=Array.from(snapshot.version===2?legacyCollections:collections);
   const records=snapshot.collections;
   const seen=new Set();
   const base='http://127.0.0.1:8080/v1/projects/demo-val-restore/databases/(default)/documents';

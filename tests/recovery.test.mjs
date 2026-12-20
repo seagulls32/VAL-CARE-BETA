@@ -28,8 +28,14 @@ test('encrypted restore covers all application paths including nested history an
   assert.deepEqual(snapshot,sampleData);
   assert.ok(snapshot.collections['marChanges/fictional/history']);
   assert.ok(snapshot.collections['prnPrescriptions/fictional/history']);
+  for(const path of ["access","inviteRequests","inviteReceipts","activationRequests"])assert.ok(snapshot.collections[path].length);
+  const older=structuredClone(snapshot);
+  older.version=2;
+  for(const path of ["access","inviteRequests","inviteReceipts","activationRequests"])delete older.collections[path];
+  await assert.rejects(restoreDrill({...older,version:3}),/Incomplete/);
   assert.equal(await restoreDrill(snapshot),collections.length+2);
   await assert.rejects(restoreDrill(snapshot),/empty/);
+  await assert.rejects(restoreDrill(older),/empty/);
 });
 
 test('Drive rejects secret or malformed recipients before any network request',async()=>{

@@ -125,13 +125,21 @@ service cloud.firestore {
 }
 
 export async function rehearsalPage(){
-  let html=await accessPage({projectId:'demo-care-access',apiKey:'demo-key'});
+  return dashboard(await accessPage({projectId:'demo-care-access',apiKey:'demo-key'}),true);
+}
+
+export async function registeredDashboard(config){
+  if(config?.projectId!=='care-records-live')throw Error('Unexpected project');
+  return dashboard(await accessPage(config),false);
+}
+
+function dashboard(html,practice){
   function replace(pattern,value){
     const result=html.replace(pattern,()=>value);
     if(result===html)throw Error('Unexpected app structure');
     html=result;
   }
-  replace('demo-care-access',projectId);
+  if(practice)replace('demo-care-access',projectId);
   // Only the two medication modules inherit the approved administrator role.
   const meds=html.match(/function openPrn\([\s\S]*?(?=let temporarySession=false;)/)?.[0];
   if(!meds?.includes('function openMar(')||meds.split('ownerUid').length!==5)

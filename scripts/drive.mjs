@@ -4,7 +4,7 @@ import {backupRecipient,sealSnapshot} from './backup-age.mjs';
 const root='https://www.googleapis.com';
 const files='/drive/v3/files';
 export async function uploadSnapshot(snapshot,{folder,token,publicKey,request=fetch}){
-  if(!/^[a-zA-Z0-9_-]+$/.test(folder)||!token||snapshot.version!==2)throw Error('Invalid backup configuration');
+  if(!/^[a-zA-Z0-9_-]+$/.test(folder)||!token||snapshot.version!==3)throw Error('Invalid backup configuration');
   const {recipient}=backupRecipient(publicKey);
   // A rotated or mistyped recipient must never retire another key's recovery copies.
   const marker='val-care-age-'+recipient;

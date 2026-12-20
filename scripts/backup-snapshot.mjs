@@ -1,5 +1,6 @@
 // Uses an injected, authorised Firestore REST reader. No credentials in source.
-export const collections = Object.freeze(['beta','users','displayNames','pilotAccess','sharedCare','handoverReads','handoverResolutions','marSchedules','marOutcomes','marCorrections','marReviews','marChanges','marDiscontinuations','prnPrescriptions','prnStops','prnGuards','prnEvents','prnEffects']);
+export const legacyCollections = Object.freeze(['beta','users','displayNames','pilotAccess','sharedCare','handoverReads','handoverResolutions','marSchedules','marOutcomes','marCorrections','marReviews','marChanges','marDiscontinuations','prnPrescriptions','prnStops','prnGuards','prnEvents','prnEffects']);
+export const collections=Object.freeze([...legacyCollections,'access','inviteRequests','inviteReceipts','activationRequests']);
 export async function collectSnapshot(readPage, readTime) {
   if (typeof readPage !== 'function' || typeof readTime !== 'string' || !Number.isFinite(Date.parse(readTime))) throw new Error('A reader and consistent snapshot time are required');
   const records = {};
@@ -24,5 +25,5 @@ export async function collectSnapshot(readPage, readTime) {
     } while(pageToken);
     records[name] = documents;
   }
-  return {version:2,readTime,collections:records};
+  return {version:3,readTime,collections:records};
 }

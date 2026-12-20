@@ -22,3 +22,28 @@ Run `npm run rehearse:access` with Chromium installed and emulator ports free. T
 The server factory in access.mjs requires an explicit project and a privately configured SHA-256 fingerprint of the project ID, a colon and the authorised UID. It checks the active Administrator profile at issue, check and renewal. Revocation remains possible after suspension. Provisioning is disabled. Keep client Firestore rules closed.
 
 This rehearsal does not install a server. Before any live trial, review hosting and costs, privileged MFA and service identity permissions, implement the same-origin /api/care transport with bounded JSON requests and no credential logging, and test real token signing and expiry. The isolated access page only confirms a session. Care and medication screens stay closed. See RELEASE-V24.md for the remaining rollout checks.
+
+## Private integration candidate
+
+From the repository root with the existing private web.local.json registration, run
+`npm run build && node tests/live-candidate.mjs && node ops/live/package-candidate.mjs`.
+The last line gives a fresh private temporary directory. Only its public subdirectory contains web assets.
+The ordinary hosting directory still targets beta. Keep this candidate offline pending release checks.
+The default locked site and deny-all rules remain in place.
+
+The private Apps Script files require a separate restricted execution identity with only
+Firebase Authentication lookup and creation rights, without Firestore IAM access.
+Never grant the script the owner's Google permissions. Use a dedicated Firebase Auth
+worker with UID `care-invite-worker` and boolean invitationWorker claim. Its private
+script properties are CARE_WEB_KEY, CARE_WORKER_EMAIL and CARE_WORKER_PASSWORD.
+Keep the script private, without a web endpoint. The pollInvites time trigger must run
+within the ten-minute login window. Check queue completion and delivery with a controlled
+account before relying on it. Packaging creates no accounts or triggers.
+
+For the independent daily job use BACKUP_PROJECT=care-records-live, a separate private
+Drive folder, read-only Firestore credentials and an offline recovery key. Follow
+ops/backup.cron.example on a persistent runner. Cloud Shell is temporary.
+Version 3 includes access, inviteRequests, inviteReceipts and activationRequests.
+Encrypted recovery still accepts version 2. Authentication identities and factors
+are separate. Keep restored grants and queues isolated until reviewed against
+current identities and suspensions. Never replay pending requests automatically.

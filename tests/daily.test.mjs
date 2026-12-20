@@ -59,7 +59,7 @@ test('daily backup with fictional credentials and simulated Google APIs recovers
   assert.ok(verified);
   const snapshot=await openArchive(archive,Buffer.from(identity));
   assert.deepEqual([...times],[snapshot.readTime]);
-  assert.equal(snapshot.version,2);
+  assert.equal(snapshot.version,3);
   for(const path of [...collections,'marChanges/fictional/history','prnPrescriptions/fictional/history']){
     assert.equal(snapshot.collections[path][0].path,path+'/fictional');
     assert.equal(snapshot.collections[path][0].fields.label.stringValue,'Synthetic record');
