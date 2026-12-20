@@ -1,9 +1,9 @@
-export function accountPanel({root,user,role,request,send,live,queue}){
+export function accountPanel({root,user,role,request,send,live,queue,familyPreview=false}){
   if(!['Administrator','Care Manager'].includes(role))return;
   const box=document.createElement('details');
   box.className='fold';
   box.id='accountPanel';
-  const roles=role==='Administrator'?['Carer','Care Manager','Family','Administrator']:['Carer'];
+  const roles=familyPreview?['Family']:role==='Administrator'?['Carer','Care Manager','Family','Administrator']:['Carer'];
   box.innerHTML=`<summary>User management</summary>
   <form><label>Name<input name="name" required maxlength="100"></label>
   <label>Email<input name="email" type="email" autocomplete="off" required maxlength="254"></label>
@@ -17,7 +17,7 @@ export function accountPanel({root,user,role,request,send,live,queue}){
     if(busy||!current()||!navigator.onLine)return;
     busy=true;box.inert=true;
     message.textContent='Checking…';
-    try{await task()}catch{message.textContent='Operation unconfirmed. Check the user list before retrying.'}
+    try{await task()}catch{message.textContent=familyPreview?'Check invitation status before retrying.':'Operation unconfirmed. Check the user list before retrying.'}
     finally{busy=false;box.inert=false}
   }
   async function refresh(){
@@ -49,7 +49,8 @@ export function accountPanel({root,user,role,request,send,live,queue}){
     const job=await queue();
     if(!current())return;
     add.disabled=!!job;
-    if(!job){message.textContent='No invitation waiting. Check the user list before resending.';return}
+    if(!job){message.textContent=familyPreview?'Ready for one family invitation.':'No invitation waiting. Check the user list before resending.';return}
+    if(familyPreview&&job.state==='processed'){message.textContent='Request processed. Ask the recipient to check their inbox and spam folder.';return}
     const expired=Date.now()>=job.login*1000+600000;
     const state=job.state==='mailPending'?'Setup email unconfirmed. Check with the administrator.':
       expired?'Invitation needs attention. Contact the administrator.':
@@ -63,14 +64,14 @@ export function accountPanel({root,user,role,request,send,live,queue}){
       b.onclick=()=>run(action);box.insertBefore(b,list);
     };
     control('Check invitation',checkQueue);
-    control('Show users',async()=>{await refresh();message.textContent='User list updated.'});
+    if(!familyPreview)control('Show users',async()=>{await refresh();message.textContent='User list updated.'});
   }
   box.ontoggle=()=>{if(box.open)run(queue?checkQueue:async()=>{await refresh();message.textContent=''})};
   form.onsubmit=e=>e.preventDefault();
   form.querySelector('button').onclick=()=>{
     if(!form.reportValidity())return;
     const input=Object.fromEntries(new FormData(form));
-    if(!confirm('Invite '+input.email+' as '+input.role+' with full care and medication history?'))return;
+    if(!confirm(familyPreview?'Send a real setup email to '+input.email+' for Family access? They can see full care and medication history once activated at launch.':'Invite '+input.email+' as '+input.role+' with full care and medication history?'))return;
     run(async()=>{
       if(queue){
         add.disabled=true;
@@ -91,9 +92,13 @@ export function accountPanel({root,user,role,request,send,live,queue}){
 }
 
 // Inject the SDK so the same adapter runs under the strict emulator rules.
-export function invitationQueue(user,ref,{getDocFromServer,runTransaction,serverTimestamp},live){
+export function invitationQueue(user,ref,{getDocFromServer,runTransaction,serverTimestamp},live,marker){
   return async input=>{
-    if(!input)return (await getDocFromServer(ref)).data();
+    if(!input){
+      const job=(await getDocFromServer(ref)).data();
+      if(!job&&marker&&(await getDocFromServer(marker)).exists())return {state:'processed'};
+      return job;
+    }
     const {claims}=await user.getIdTokenResult();
     const factorId=claims.firebase?.second_factor_identifier??'verified-password';
     if(!factorId||claims.firebase?.sign_in_provider!=='password'||!claims.email_verified)
@@ -102,6 +107,7 @@ export function invitationQueue(user,ref,{getDocFromServer,runTransaction,server
     if(!name||!email)throw Error('Missing details');
     return runTransaction(ref.firestore,async tx=>{
       if((await tx.get(ref)).exists()||!live())throw Error('Unable to queue');
+      if(marker)tx.set(marker,{at:serverTimestamp()});
       tx.set(ref,{actor:user.uid,name,email,role:input.role,createdAt:serverTimestamp(),
         login:claims.auth_time,factorId});
     });
