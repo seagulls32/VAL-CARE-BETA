@@ -5,26 +5,34 @@ function pollInvites(){
   if(!key)throw Error('Test configuration missing');
   const api='https://identitytoolkit.googleapis.com/v1/';
   const accounts=api+'projects/'+project+'/accounts';
-  function call(url,data,privileged=true){
+  function call(url,data,token){
+    if(token!==false&&!token)throw Error('Missing credential');
     const options={followRedirects:false,muteHttpExceptions:true,
-      headers:privileged?{Authorization:'Bearer '+ScriptApp.getOAuthToken()}:{}};
+      headers:token?{Authorization:'Bearer '+token}:{}};
     if(data)Object.assign(options,{method:'post',contentType:'application/json',payload:JSON.stringify(data)});
     const r=UrlFetchApp.fetch(url,options);
     if(r.getResponseCode()!==200)throw Error('Request failed');
     return JSON.parse(r.getContentText());
   }
+  const lookup=uid=>call(accounts+':lookup',{localId:[uid]},ScriptApp.getOAuthToken()).users[0];
   const root='projects/'+project+'/databases/(default)/documents';
-  const db=(path,data)=>call('https://firestore.googleapis.com/v1/'+root+path,data);
+  const props=PropertiesService.getScriptProperties();
+  const email=props.getProperty('TEST_WORKER_EMAIL'),password=props.getProperty('TEST_WORKER_PASSWORD');
+  if(!email||!password)throw Error('Test identity missing');
+  const login=call(api+'accounts:signInWithPassword?key='+encodeURIComponent(key),
+    {email,password,returnSecureToken:true},false);
+  if(login.localId!=='practice-invite-worker'||!login.idToken)throw Error('Unexpected worker');
+  const db=(path,data)=>call('https://firestore.googleapis.com/v1/'+root+path,data,login.idToken);
   for(const proof of db('/activationRequests?pageSize=20').documents||[]){
-    try{processActivation(root,proof,db,uid=>call(accounts+':lookup',{localId:[uid]}).users[0])}
+    try{processActivation(root,proof,db,lookup)}
     catch{console.warn('Check activation status privately.')}
   }
   const jobs=db('/inviteRequests?pageSize=20');
   for(const job of jobs.documents||[]){
     if(job.fields?.state)continue;
     try{
-      processInvite(root,job,db,uid=>call(accounts+':lookup',{localId:[uid]}).users[0],
-        email=>call(accounts,{email,emailVerified:false,password:Utilities.getUuid()+Utilities.getUuid()+'Aa1!'}).localId,
+      processInvite(root,job,db,lookup,
+        email=>call(accounts,{email,emailVerified:false,password:Utilities.getUuid()+Utilities.getUuid()+'Aa1!'},ScriptApp.getOAuthToken()).localId,
         email=>call(api+'accounts:sendOobCode?key='+encodeURIComponent(key),{requestType:'PASSWORD_RESET',email},false));
     }catch{console.warn('Check invitation status privately.')}
   }
@@ -40,8 +48,8 @@ function processInvite(root,job,db,lookup,create,send){
     !f.state&&uid===f.actor.stringValue&&name.trim()&&name.length<=100&&
     email.length<=254&&/^[a-z0-9_+.-]+@[a-z0-9.-]+[.][a-z]+$/.test(email)&&
     login<=created&&created-login<600000);
-  function change(version,state){
-    return {update:{name:job.name,fields:{state:str(state)}},updateMask:{fieldPaths:['state']},
+  function change(version,state,target){
+    return {update:{name:job.name,fields:target?{state:str(state),target:str(target)}:{state:str(state)}},updateMask:{fieldPaths:target?['state','target']:['state']},
       currentDocument:{updateTime:version}};
   }
   function commit(body){
@@ -65,7 +73,7 @@ function processInvite(root,job,db,lookup,create,send){
         g.fullLog.booleanValue===true&&g.role.stringValue===r&&Date.parse(g.revokedAt.timestampValue)<login&&
         ((r==='Administrator'&&['Administrator','Care Manager','Carer','Family'].includes(role))||
           (r==='Care Manager'&&role==='Carer'))&&created<=Date.now()&&Date.now()-login<600000);
-      return commit({transaction,writes:[change(version,state),...extra]});
+      return commit({transaction,writes:[change(version,state,extra[0]?.update.name.split('/').pop()),...extra]});
     }catch(e){try{db(':rollback',{transaction})}catch{}throw e}
   }
   // Claim before external effects. Never replay a claimed or ambiguous job.

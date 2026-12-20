@@ -66,9 +66,17 @@ After setting the password from the invitation, return to the practice sign-in s
 
 Identity Toolkit project account creation and lookup both list only the cloud-platform OAuth scope in the v1 discovery document. Firestore accepts datastore or cloud-platform. A scope limits which APIs a token can call. IAM separately determines what the execution identity can do. Installing an owner-run trigger inherits that person's permissions.
 
-For a separate test identity evaluate firebaseauth.users.create and firebaseauth.users.get only for Auth. No user deletion, password hash export or project administration is needed by the worker. The Firestore REST worker also needs transactions, reads, listing, creates, updates and deletes. Server IAM access bypasses client rules, so the rehearsal rules cannot confine that credential to the queue. Do not infer collection isolation from database IAM. Test with a dedicated fictional project and review the database access boundary before considering deployment. No IAM assignment is included.
+For a separate test identity evaluate firebaseauth.users.create and firebaseauth.users.get only for Auth. No user deletion, password hash export or project administration is needed by the worker. Give the trigger identity no Firestore IAM access, including inherited access. Server IAM access would bypass client rules. The prototype now uses a separate Firebase ID token for Firestore. Test with a dedicated fictional project and review the database access boundary before considering deployment. No IAM assignment is included.
 
 - https://identitytoolkit.googleapis.com/$discovery/rest?version=v1
 - https://firestore.googleapis.com/$discovery/rest?version=v1
 - https://cloud.google.com/identity-platform/docs/access-control
 - https://cloud.google.com/firestore/docs/security/iam
+
+## Restricted worker rehearsal
+
+Only the strict rehearsal includes timer/worker.rules. A dedicated fictional Firebase Auth user must have both the pinned UID and the invitationWorker custom claim. The worker is explicitly excluded from normal care sign-in. The timer reads TEST_WORKER_EMAIL and TEST_WORKER_PASSWORD from private script properties and uses a fresh Firebase ID token for database requests. The Google OAuth token is supplied only for account creation and lookup. Script editors could read private properties, so keep this isolated and never enter production secrets.
+
+The worker may poll the two queues and read individual profiles and grants associated with outstanding work. Rules constrain invitation state changes and tie pending profiles to the submitted email, role, name and creator. Grant creation requires a fresh activation request and atomic consumption of that request with the matching profile and factor. The timer remains trusted for checking the Auth account. Account metadata is sensitive even when clinical documents are inaccessible.
+
+Local tests seed fictional data with emulator privileges and exercise the processor using a real emulator-issued Firebase ID token. The adapter routing test uses fake network responses. Neither test verifies effective cloud IAM permissions, quotas or delivery. No trigger, cloud IAM binding, worker account or rules have been installed remotely.

@@ -19,9 +19,10 @@ export async function rehearsalRules({passwordOnlyDemo=false}={}){
   return `rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    ${passwordOnlyDemo?'':await readFile(new URL('./timer/worker.rules',import.meta.url),'utf8')}
     function owner() { return false; }
     function recentLogin() {
-      return request.auth != null && request.auth.token.aud == 'demo-spark-care'
+      return request.auth != null && request.auth.uid != 'practice-invite-worker' && request.auth.token.aud == 'demo-spark-care'
         && request.auth.token.firebase.sign_in_provider == 'password'
         ${passwordOnlyDemo?'':`&& request.auth.token.email_verified == true
         && request.auth.token.firebase.sign_in_second_factor == 'totp'`}

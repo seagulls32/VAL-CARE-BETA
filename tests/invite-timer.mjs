@@ -1,3 +1,8 @@
+import {before,after} from 'node:test';
+import {initializeTestEnvironment} from '@firebase/rules-unit-testing';
+import {initializeApp,deleteApp} from 'firebase-admin/app';
+import {getAuth} from 'firebase-admin/auth';
+import {rehearsalRules,projectId} from '../ops/spark/rehearsal.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
@@ -6,12 +11,38 @@ import {randomUUID} from 'node:crypto';
 import {runInNewContext} from 'node:vm';
 const processInvite=runInNewContext(readFileSync('ops/spark/timer/Invites.gs','utf8')+'\nprocessInvite');
 const root='projects/demo-spark-care/databases/(default)/documents';
-function request(url,body,method=body?'POST':'GET'){
-  return JSON.parse(execFileSync('curl',['--max-time','5','--noproxy','*','-fs','-X',method,'-H','Authorization: Bearer owner',
+function request(url,body,method=body?'POST':'GET',token='owner'){
+  return JSON.parse(execFileSync('curl',['--max-time','5','--noproxy','*','-fs','-X',method,'-H','Authorization: Bearer '+token,
     '-H','Content-Type: application/json',...(body?['--data-binary','@-']:[]),url],{input:body?JSON.stringify(body):'',stdio:['pipe','pipe','ignore']}));
 }
 const db=(path,data,method)=>request('http://127.0.0.1:8080/v1/'+root+path,data,method);
 const auth='http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/';
+let env,app,token;
+const worker=(path,data)=>request('http://127.0.0.1:8080/v1/'+root+path,data,undefined,token);
+before(async()=>{
+  assert.equal(process.env.FIRESTORE_EMULATOR_HOST,'127.0.0.1:8080');
+  assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST,'127.0.0.1:9099');
+  env=await initializeTestEnvironment({projectId,firestore:{rules:await rehearsalRules()}});
+  app=initializeApp({projectId});
+  const admin=getAuth(app),uid='practice-invite-worker',email=randomUUID()+'@example.invalid',password=randomUUID()+'Aa1!';
+  await admin.createUser({uid,email,password});
+  const signIn=()=>request(auth+'accounts:signInWithPassword?key=demo-key',{email,password,returnSecureToken:true}).idToken;
+  token=signIn();
+  assert.throws(()=>worker('/inviteRequests?pageSize=20'));
+  await admin.setCustomUserClaims(uid,{invitationWorker:true});
+  token=signIn();
+});
+after(async()=>{await env?.cleanup();if(app)await deleteApp(app)});
+test('worker can poll queues but cannot read care data, browse profiles or fabricate access',()=>{
+  worker('/inviteRequests?pageSize=20');
+  worker('/activationRequests?pageSize=20');
+  for(const path of ['sharedCare','marSchedules','marOutcomes','prnPrescriptions','prnEvents','prnEffects','marCorrections','handoverResolutions','users','access','displayNames']){
+    db('/'+path+'/boundary',{fields:{practice:{booleanValue:true}}},'PATCH');
+    assert.throws(()=>worker('/'+path+'/boundary'));
+    assert.throws(()=>worker('/'+path+'?pageSize=20'));
+    assert.throws(()=>worker(':commit',{writes:[{update:{name:root+'/'+path+'/fabricated',fields:{active:{booleanValue:true}}}}]}));
+  }
+});
 const str=stringValue=>({stringValue}),yes={booleanValue:true};
 test('private invitation timer against local Firestore and Auth',()=>{
   assert.equal(process.env.FIRESTORE_EMULATOR_HOST,'127.0.0.1:8080');
@@ -28,7 +59,7 @@ test('private invitation timer against local Firestore and Auth',()=>{
       login:{integerValue:String(Math.floor(now/1000))}});
     const lookup=()=>({localId:uid,email,emailVerified:true,mfaInfo:[{totpInfo:{},mfaEnrollmentId:'practice'}]});
     let id,creates=0,mails=0;
-    const run=()=>processInvite(root,job,db,lookup,address=>{
+    const run=()=>processInvite(root,job,worker,lookup,address=>{
       creates++;
       id=request(auth+'projects/demo-spark-care/accounts',{email:address,password:randomUUID()+'Aa1!',emailVerified:false}).localId;
       if(scenario==='withdraw')set('users',{...profile,active:{booleanValue:false}});
@@ -72,7 +103,7 @@ test('activation checks the current factor and suspension and never overwrites a
   const proof=db('/activationRequests/'+uid,{fields:{login:{integerValue:String(login)},factorId:str('practice')}},'PATCH');
   const profile=active=>db('/users/'+uid,{fields:{active:{booleanValue:active},pending:yes,createdBy:str(randomUUID()),
     email:str(email),role:str('Family'),createdAt:{timestampValue:new Date((login-10)*1000).toISOString()}}},'PATCH');
-  const run=(extra={})=>activate(root,proof,db,()=>({...user,...extra}));
+  const run=(extra={})=>activate(root,proof,worker,()=>({...user,...extra}));
   profile(false);
   assert.throws(()=>run());
   profile(true);
@@ -86,4 +117,34 @@ test('activation checks the current factor and suspension and never overwrites a
   assert.ok(Date.parse(grant.revokedAt.timestampValue)>=login*1000);
   assert.equal(db('/users/'+uid).fields.pending.booleanValue,false);
   assert.throws(()=>run());
+});
+
+test('timer adapter keeps Google OAuth out of Firestore and refuses unexpected worker identity',()=>{
+  let uid='practice-invite-worker',reads=0,lookups=0;
+  const poll=runInNewContext(readFileSync('ops/spark/timer/Invites.gs','utf8')+'\npollInvites',{
+    PropertiesService:{getScriptProperties:()=>({getProperty:()=> 'practice'})},
+    ScriptApp:{getOAuthToken:()=> 'google-test'},
+    UrlFetchApp:{fetch(url,options){
+      const response=body=>({getResponseCode:()=>200,getContentText:()=>JSON.stringify(body)});
+      if(url.includes('signInWithPassword')){
+        assert.equal(options.headers.Authorization,undefined);
+        return response({localId:uid,idToken:'firebase-test'});
+      }
+      if(url.endsWith('accounts:lookup')){
+        if(options.headers.Authorization==='Bearer google-test')lookups++;
+        return response({users:[]});
+      }
+      assert.ok(url.startsWith('https://firestore.googleapis.com/'));
+      assert.equal(options.headers.Authorization,'Bearer firebase-test');
+      reads++;
+      return response({documents:url.includes('activationRequests')?
+        [{name:root+'/activationRequests/sample',updateTime:'fixture',fields:{login:{integerValue:'1'}}}]:[]});
+    }}
+  });
+  poll();
+  assert.equal(reads,2);
+  assert.equal(lookups,1);
+  uid='wrong';
+  assert.throws(poll);
+  assert.equal(reads,2);
 });
