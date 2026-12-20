@@ -85,7 +85,7 @@ Local tests seed fictional data with emulator privileges and exercise the proces
 
 New Carer, Care Manager and Family invitations from this rehearsal carry passwordAccess. A verified password session can open records only with this explicit profile flag and an active matching verified-password grant. That reserved value describes single-factor access. It is never a TOTP identifier. Existing factor-bound grants are unchanged. The ten-minute expiry and suspension checks still apply.
 
-The form uses username and current-password autocomplete. On a private device a password manager can ask for a fingerprint before autofill. Firebase cannot tell whether autofill or a fingerprint was used. A stolen password can still be used elsewhere while access is active. Never save passwords on shared phones. Samsung Pass and the new onboarding path still need real-device testing. This change is local to the rehearsal.
+The form uses username and current-password autocomplete. On a private device a password manager can ask for a fingerprint before autofill. Firebase cannot tell whether autofill or a fingerprint was used. A stolen password can still be used elsewhere while access is active. Never save passwords on shared phones. One Samsung phone successfully completed the isolated beta sign-in using Samsung Pass and a separate tap. The full onboarding and dashboard flow still needs real-device testing. This change is local to the rehearsal.
 
 ## Phone password check
 

@@ -127,12 +127,14 @@ export async function rehearsalPage(){
   }
   replace('demo-care-access',projectId);
   replace("$('loginform').onsubmit =",`(${phoneLogin.toString()})($('loginform'));
-  $('loginform').onsubmit =`);
-  replace('const form = event.target;\n  const button = form.querySelector(\'button\');',`const form = event.target;
-  const button = form.querySelector('button');
-  if(button.disabled)return;`);
-  replace('<button>Sign in</button></form>',`<button>Sign in</button></form>
-  <p>New here? Set your password using the emailed link, then return here and sign in. On your own locked phone you can use saved passwords, including Samsung Pass where supported.</p>
+  $('loginform').onsubmit = event=>event.preventDefault();
+  $('loginform').querySelector('button').onclick =`);
+  replace('const form = event.target;\n  const button = form.querySelector(\'button\');',`const button = event.currentTarget;
+  const form = button.form;
+  if(!event.isTrusted||button.disabled||!form.reportValidity())return;
+  document.activeElement?.blur();`);
+  replace('<button>Sign in</button></form>',`<button type="button">Sign in</button></form>
+  <p>New here? Set your password using the emailed link, then return here and sign in. On your own locked phone you can use saved passwords, including Samsung Pass where supported. After autofill, tap Sign in.</p>
   <strong>Administrators only</strong>
   <a href="/setup" style="display:block;padding:12px;color:#12655e;font-weight:bold">Set up two-step sign-in</a>`);
   replace('Sign in to check administrator access.','Sign in for practice.');

@@ -79,7 +79,18 @@ test('Spark carer and administrator handover, account separation, suspension and
   await page.getByText('Return to sign-in').click();
   async function login(page,address=email,secret=password){
     await page.locator('[name=email]').fill(address);
-    await page.locator('[name=password]').fill(secret);
+    const field=page.locator('#loginform [name=password]');
+    await field.fill(secret);
+    assert.equal(await field.getAttribute('autocomplete'),'current-password');
+    assert.equal(await page.locator('#loginform button').getAttribute('type'),'button');
+    await field.press('Enter');
+    await page.locator('#loginform').evaluate(form=>{
+      form.requestSubmit();
+      form.querySelector('button').click();
+    });
+    assert.ok(await field.isEditable());
+    assert.ok(await field.evaluate(input=>input.value.length>0));
+    assert.ok(await page.locator('#loginform button').isEnabled());
     await page.locator('#loginform button').click();
     await page.locator('#quick').waitFor();
   }
