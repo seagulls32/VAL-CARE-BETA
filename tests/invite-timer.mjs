@@ -1,3 +1,4 @@
+import {rules as invitationRules} from '../ops/live/invitations-only.mjs';
 import {before,after} from 'node:test';
 import {initializeTestEnvironment} from '@firebase/rules-unit-testing';
 import {initializeApp,deleteApp} from 'firebase-admin/app';
@@ -22,7 +23,7 @@ const worker=(path,data)=>request('http://127.0.0.1:8080/v1/'+root+path,data,und
 before(async()=>{
   assert.equal(process.env.FIRESTORE_EMULATOR_HOST,'127.0.0.1:8080');
   assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST,'127.0.0.1:9099');
-  env=await initializeTestEnvironment({projectId,firestore:{rules:await rehearsalRules()}});
+  env=await initializeTestEnvironment({projectId,firestore:{rules:process.env.ONLY_WORKER?invitationRules.replaceAll('care-records-live',projectId).replaceAll('care-invite-worker-v2','practice-invite-worker'):await rehearsalRules()}});
   app=initializeApp({projectId});
   const admin=getAuth(app),uid='practice-invite-worker',email=randomUUID()+'@example.invalid',password=randomUUID()+'Aa1!';
   settings={TEST_WORKER_EMAIL:email,TEST_WORKER_PASSWORD:password,TEST_WEB_KEY:'demo-key'};
