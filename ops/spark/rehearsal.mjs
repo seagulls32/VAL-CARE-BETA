@@ -1,3 +1,4 @@
+import {phoneLogin} from './phone-login.mjs';
 import {accountPanel,invitationQueue,rosterRequest} from './accounts.mjs';
 // Offline build for the local emulator suite. Never output to a hosting directory.
 import {readFile} from 'node:fs/promises';
@@ -125,6 +126,11 @@ export async function rehearsalPage(){
     html=result;
   }
   replace('demo-care-access',projectId);
+  replace("$('loginform').onsubmit =",`(${phoneLogin.toString()})($('loginform'));
+  $('loginform').onsubmit =`);
+  replace('const form = event.target;\n  const button = form.querySelector(\'button\');',`const form = event.target;
+  const button = form.querySelector('button');
+  if(button.disabled)return;`);
   replace('<button>Sign in</button></form>',`<button>Sign in</button></form>
   <p>New here? Set your password using the emailed link, then return here and sign in. On your own locked phone you can use saved passwords, including Samsung Pass where supported.</p>
   <strong>Administrators only</strong>

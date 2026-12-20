@@ -9,6 +9,11 @@ out="$build/public"
 key=$(sed -n "s/.*apiKey:'\\([^']*\\)',authDomain:'val-care-beta.firebaseapp.com'.*/\\1/p" index.html)
 test "$(printf %s "$key" | sha256sum | cut -d' ' -f1)" = 1ead5ed338a2103ec8efc3bd4b9e245edcd5be4d36f513945312d6e14bfa1aba
 sed 's/care-records-live/val-care-beta/g' "$src/firebase.json" > "$build/firebase.json"
+if [[ ${2:-} == password ]]; then
+  cp ops/spark/password.html "$out/index.html"
+  cp ops/spark/phone-login.mjs "$out/"
+  sed "s/BETA_WEB_KEY/$key/" ops/spark/password.js > "$out/password.js"
+else
 sed -e 's/Care records/Val Care Beta/g' \
     -e 's/Use your own care account email and care password. No Google account needed. Val Care Beta stay closed./Use only your +caretest Gmail address and beta password. This test cannot open care records./' \
     -e 's/autocomplete="username"/autocomplete="off" pattern=".+[+]caretest@gmail[.]com" title="Enter the +caretest Gmail address"/' \
@@ -21,6 +26,7 @@ sed 's/Care records/Val Care Beta/g' ops/spark/enrol.mjs > "$out/enrol.js"
 sed 's/Open your authenticator app/Open Val Care Beta in your authenticator app/' ops/spark/challenge.mjs > "$out/challenge.js"
 grep -q 'val-care-beta--firstlogin-' "$out/setup.js"
 grep -q "projectId:'val-care-beta'" "$out/setup.js"
+fi
 if grep -riE 'care-records-live|firestore' "$build"; then exit 1; fi
 if [[ ${1:-} == --local-test ]]; then
   cp hosting/firebase-{app,auth}.js "$out/"
