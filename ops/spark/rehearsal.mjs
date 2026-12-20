@@ -113,6 +113,9 @@ export async function rehearsalPage(){
     html=result;
   }
   replace('demo-care-access',projectId);
+  replace('<button>Sign in</button></form>',`<button>Sign in</button></form>
+  <p>New here? Set your password using the emailed link, then return here.</p>
+  <a href="/setup" style="display:block;padding:12px;color:#12655e;font-weight:bold">Set up two-step sign-in</a>`);
   replace('Sign in to check administrator access.','Sign in for practice.');
   replace(/<header>.*?<\/aside>/,'<header><h2>Care records · Practice</h2></header><aside>Fictional entries only. Sign in again after ten minutes. Online sign-out closes your sessions on all devices.</aside>');
   replace('</style>', '#quick button:nth-child(n){flex:1 1 0}#quick{flex-wrap:nowrap}#quick button:last-child{background:#11695f}</style>');

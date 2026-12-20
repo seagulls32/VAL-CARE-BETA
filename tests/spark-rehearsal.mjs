@@ -66,14 +66,17 @@ test('Spark carer and administrator handover, account separation, suspension and
   page.on('pageerror',e=>{errors.push(e.message);console.log(e.message);});
   page.on('request',req=>{if(new URL(req.url()).hostname!=='127.0.0.1')errors.push('external request');});
   const origin='http://127.0.0.1:'+server.address().port;
-  await page.goto(origin+'/setup');
+  await page.goto(origin);
+  await page.getByText('Set up two-step sign-in').click();
   await page.getByLabel('Practice email').fill(email);
   await page.getByLabel('Practice password').fill(password);
-  await page.getByText('Start setup').click();
-  await page.getByText('Verify your email first.').waitFor();
+  await page.getByRole('button',{name:'Start setup'}).click();
+  await page.getByText(/Verification email requested/).waitFor();
+  const inbox=await (await fetch('http://127.0.0.1:9099/emulator/v1/projects/'+projectId+'/oobCodes')).json();
+  assert.equal(inbox.oobCodes.filter(c=>c.email===email&&c.requestType==='VERIFY_EMAIL').length,1);
   assert.equal(await page.locator('dialog').count(),0);
   assert.equal(await page.getByLabel('Practice password').inputValue(),'');
-  await page.goto(origin);
+  await page.getByText('Return to sign-in').click();
   async function login(page,address=email,secret=password){
     await page.locator('[name=email]').fill(address);
     await page.locator('[name=password]').fill(secret);

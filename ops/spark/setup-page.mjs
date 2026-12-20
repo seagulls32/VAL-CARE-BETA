@@ -14,15 +14,15 @@ h1{font-size:1.4rem}input,button{box-sizing:border-box;display:block;margin:8px 
 button{background:#12655e;color:white;border:none}dialog::backdrop{background:#102732aa}
 </style>
 <main><strong>Care records · Practice</strong><h1>Set up an authenticator</h1>
-<p>Local test only. Use a fictional account. Keep recovery arrangements ready before starting.</p>
+<p>Local test only. Use a fictional account. Use the password you set from your invitation. If your address still needs verification, Start setup requests an email. Keep your password, links and codes private.</p>
 <form hidden method="post">
 <label>Practice email<input type="email" required autocomplete="off"></label>
 <label>Practice password<input type="password" required autocomplete="off"></label>
-<button>Start setup</button></form><p role="status" id="progress">Checking site…</p></main>
+<button>Start setup</button></form><p role="status" id="progress">Checking site…</p><a href="/">Return to sign-in</a></main>
 <script type="module">
 import {initializeApp} from './firebase-app.js';
 import {initializeAuth,inMemoryPersistence,connectAuthEmulator,signInWithEmailAndPassword,
-multiFactor,TotpMultiFactorGenerator,signOut} from './firebase-auth.js';
+multiFactor,TotpMultiFactorGenerator,signOut,sendEmailVerification} from './firebase-auth.js';
 ${enrolAuthenticator.toString()}
 if(location.hostname!=='127.0.0.1')throw Error('Local rehearsal only');
 const auth=initializeAuth(initializeApp({projectId:'${projectId}',apiKey:'demo-key'}),{persistence:inMemoryPersistence});
@@ -44,11 +44,18 @@ form.onsubmit=async event=>{
   try{
     const login=signInWithEmailAndPassword(auth,form.elements[0].value.trim(),form.elements[1].value);
     form.reset();
-    await login;
+    const {user}=await login;
+    if(!user.emailVerified){
+      await sendEmailVerification(user);
+      progress.textContent='Verification email requested. Follow the link privately, then return to Set up two-step sign-in.';
+      return;
+    }
     const result=await enrolAuthenticator(auth,{multiFactor,TotpMultiFactorGenerator,signOut});
     progress.textContent=messages[result];
-  }catch{
-    progress.textContent='Could not complete setup. Close this tab.';
+  }catch(error){
+    progress.textContent=error.code==='auth/multi-factor-auth-required'
+      ?'Already enrolled. Return to sign-in and use your current code.'
+      :'Setup unconfirmed. Return to sign-in and check your details.';
   }finally{form.reset();await signOut(auth);}
 };
 form.hidden=false;

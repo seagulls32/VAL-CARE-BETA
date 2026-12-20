@@ -57,3 +57,18 @@ The strict rehearsal allows administrators to read the roster. Care Managers mus
 A pending active invitee with a verified email and a fresh matching TOTP login can read their own profile and submit the signed-in factor identifier and login time. Rules check these values against the Firebase token. This step grants no record access. The private timer checks Auth for one matching enrolled factor and confirms the pending profile, email, login age and revocation cutoff. A conditional commit consumes the request, ends pending status and creates a new grant bound to the original role and factor. A fresh login after commit is required. Existing grants cannot be replaced.
 
 This adds a one-time wait and second sign-in for new users. Five minutes is the proposed timer interval, not a delivery guarantee. No timer is installed. Real setup, scheduling, least-privilege authorisation, failure recovery and device tests remain open. The emulator tests simulate claims and Auth lookup and test each component separately.
+
+## Invitation to first login
+
+After setting the password from the invitation, return to the practice sign-in screen and choose Set up two-step sign-in. The setup page uses in-memory authentication only. If Firebase reports an unverified address, it requests a verification message and signs out. Follow that message privately, return to setup and complete enrolment. A fresh sign-in requests activation. The local tests check the password reset against the timer-created identity and the verification message on a separate unverified phone fixture. Real delivery, enrolment and callback navigation remain untested.
+
+## Google access boundary
+
+Identity Toolkit project account creation and lookup both list only the cloud-platform OAuth scope in the v1 discovery document. Firestore accepts datastore or cloud-platform. A scope limits which APIs a token can call. IAM separately determines what the execution identity can do. Installing an owner-run trigger inherits that person's permissions.
+
+For a separate test identity evaluate firebaseauth.users.create and firebaseauth.users.get only for Auth. No user deletion, password hash export or project administration is needed by the worker. The Firestore REST worker also needs transactions, reads, listing, creates, updates and deletes. Server IAM access bypasses client rules, so the rehearsal rules cannot confine that credential to the queue. Do not infer collection isolation from database IAM. Test with a dedicated fictional project and review the database access boundary before considering deployment. No IAM assignment is included.
+
+- https://identitytoolkit.googleapis.com/$discovery/rest?version=v1
+- https://firestore.googleapis.com/$discovery/rest?version=v1
+- https://cloud.google.com/identity-platform/docs/access-control
+- https://cloud.google.com/firestore/docs/security/iam

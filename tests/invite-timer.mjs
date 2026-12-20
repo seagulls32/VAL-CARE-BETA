@@ -8,7 +8,7 @@ const processInvite=runInNewContext(readFileSync('ops/spark/timer/Invites.gs','u
 const root='projects/demo-spark-care/databases/(default)/documents';
 function request(url,body,method=body?'POST':'GET'){
   return JSON.parse(execFileSync('curl',['--max-time','5','--noproxy','*','-fs','-X',method,'-H','Authorization: Bearer owner',
-    '-H','Content-Type: application/json',...(body?['-d',JSON.stringify(body)]:[]),url],{stdio:['ignore','pipe','ignore']}));
+    '-H','Content-Type: application/json',...(body?['--data-binary','@-']:[]),url],{input:body?JSON.stringify(body):'',stdio:['pipe','pipe','ignore']}));
 }
 const db=(path,data,method)=>request('http://127.0.0.1:8080/v1/'+root+path,data,method);
 const auth='http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/';
@@ -48,6 +48,14 @@ test('private invitation timer against local Firestore and Auth',()=>{
     if(!pending){assert.throws(()=>db('/users/'+id));continue}
     assert.equal(db('/users/'+id).fields.pending.booleanValue,true);
     if(scenario==='success'){
+      const inbox=request('http://127.0.0.1:9099/emulator/v1/projects/demo-spark-care/oobCodes');
+      const mail=inbox.oobCodes.filter(c=>c.email===target&&c.requestType==='PASSWORD_RESET');
+      assert.equal(mail.length,1);
+      const password=randomUUID()+'Aa1!';
+      request(auth+'accounts:resetPassword?key=demo-key',{oobCode:mail[0].oobCode,newPassword:password});
+      const login=request(auth+'accounts:signInWithPassword?key=demo-key',{email:target,password,returnSecureToken:true});
+      assert.equal(login.localId,id);
+      assert.throws(()=>db('/access/'+id));
       assert.equal(db('/inviteReceipts/'+id).fields.state.stringValue,'mailRequested');
       assert.throws(()=>db('/inviteRequests/'+uid));
       db('/inviteRequests/'+uid+'?currentDocument.exists=false',{fields:job.fields},'PATCH');
