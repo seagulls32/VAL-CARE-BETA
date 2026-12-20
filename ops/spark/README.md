@@ -22,7 +22,7 @@ The strict emulator grant also matches the verified email and Firebase second_fa
 
 The same dashboard shows saved notes, fluids, medication outcomes and corrections to both approved readers automatically. Family is read-only. Existing grants without fullLog set to true cannot read records. Full access includes history, reasons and clinical details. Confirm each reader is authorised for that scope before any live grant.
 
-The rehearsal seeds fictional schedules with privileged test fixtures. Client prescription management remains closed. This does not verify real prescriptions, device compatibility, production deployment or clinical readiness. Continue the agreed records until a reviewed cutover.
+The rehearsal uses the existing administrator forms to create fictional scheduled doses and as-needed prescriptions. The strict rules check the active Administrator role, matching grant and two-step login. Carers and Care Managers retain the existing outcome controls. Family access remains read-only. This does not verify real prescriptions, device compatibility, production deployment or clinical readiness. Continue the agreed records until a reviewed cutover.
 
 ## In-app invitations (local only)
 

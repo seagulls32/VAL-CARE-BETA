@@ -136,8 +136,34 @@ test('Spark carer and administrator handover, account separation, suspension and
 
   assert.equal(await phone.locator('#quick').getByText('Admin').count(),0);
   await phone.locator('#quick').getByText('Write').click();
-  const date=await phone.locator('#sharedEdit [name=date]').inputValue();
-  await seed('marSchedules/practice',{name:'Fictional medicine',date,due:'09:00',dose:'Practice dose'});
+  page.on('dialog',dialog=>dialog.accept());
+  await page.locator('#jumpMar').click();
+  await page.locator('#scheduleFold summary').click();
+  const scheduled=page.locator('#scheduleForm');
+  await scheduled.locator('[name=name]').fill('Fictional medicine');
+  await scheduled.locator('[name=dose]').fill('Practice dose');
+  await scheduled.locator('[name=due]').fill('09:00');
+  await scheduled.getByText('Add scheduled doses').click();
+  await phone.locator('#marRows [data-dose]').first().waitFor({state:'attached'});
+  const doses=await getDocsFromServer(collection(admin,'marSchedules'));
+  assert.equal(doses.size,1);
+  const doseId=doses.docs[0].id;
+  assert.equal(doses.docs[0].data().dose,'Practice dose');
+  await page.locator('#sharedPrnFold > summary').click();
+  await page.getByText('Add fictional prescription').click();
+  for(const [key,value] of Object.entries({medicine:'Practice PRN',strength:'Demo strength',amount:'Demo amount',
+    when:'Practice when',how:'Practice how',gap:'4',window:'24',maximum:'3'})){
+    await page.locator('#sharedPrn [name='+key+']').fill(value);
+  }
+  await page.getByText('Review prescription',{exact:true}).click();
+  await phone.locator('#sharedPrn article').filter({hasText:'Practice PRN'}).first().waitFor({state:'attached'});
+  const prescriptions=await getDocsFromServer(collection(admin,'prnPrescriptions'));
+  assert.equal(prescriptions.size,1);
+  assert.equal(prescriptions.docs[0].data().maxDoses,3);
+  async function noMedicineEditor(view){
+    assert.equal(await view.locator('#scheduleForm,#sharedPrn [name=medicine],[data-stop],[data-group]').count(),0);
+  }
+  await noMedicineEditor(phone);
   const readers=[];
   for(let i=0;i<2;i++){
     const email=randomUUID()+'@example.invalid',password=randomUUID();
@@ -153,7 +179,7 @@ test('Spark carer and administrator handover, account separation, suspension and
     await seed('access/'+id,{...grant,fullLog:true});
     await list(family);
     await assertFails(setDoc(doc(collection(family,'sharedCare')),{...original.data(),actor:id,createdAt:serverTimestamp()}));
-    await assertFails(setDoc(doc(family,'marOutcomes/practice'),{actor:id,createdAt:serverTimestamp(),status:'Given',actual:'09:00',notes:''}));
+    await assertFails(setDoc(doc(family,'marOutcomes/'+doseId),{actor:id,createdAt:serverTimestamp(),status:'Given',actual:'09:00',notes:''}));
     const view=await browser.newPage({viewport:{width:360,height:740}});
     view.setDefaultTimeout(6000);
     await view.goto(origin);
@@ -162,8 +188,10 @@ test('Spark carer and administrator handover, account separation, suspension and
     await view.locator('#loginform button').click();
     await view.locator('#jumpDrink').waitFor();
     assert.deepEqual(await view.locator('#accountPanel select option').allTextContents(),[]);
-    await view.locator('#marRows [data-record="practice"]').waitFor({state:'attached'});
+    await view.locator(`#marRows [data-record="${doseId}"]`).waitFor({state:'attached'});
     assert.equal(await view.locator('[data-dose],[data-correct]').count(),0);
+    await view.locator('#sharedPrn article').filter({hasText:'Practice PRN'}).first().waitFor({state:'attached'});
+    await noMedicineEditor(view);
     readers.push({view,id});
   }
   await phone.locator('#sharedEdit [name=category]').selectOption('Food & drink');
@@ -174,12 +202,12 @@ test('Spark carer and administrator handover, account separation, suspension and
     await screen.locator('#jumpDrink').getByText('180 ml').waitFor();
   await phone.locator('#jumpMar').click();
   phone.on('dialog',dialog=>dialog.accept());
-  await phone.locator('[data-dose="practice"]').click();
+  await phone.locator(`[data-dose="${doseId}"]`).click();
   await phone.locator('#marOutcome select').selectOption('Refused');
   await phone.locator('#marOutcome textarea').fill('Practice only');
   await phone.locator('#marOutcome button').click();
   for(const screen of [page,...readers.map(r=>r.view)])
-    await screen.locator('#marRows [data-record="practice"] .outcome').filter({hasText:'Refused'}).waitFor({state:'attached'});
+    await screen.locator(`#marRows [data-record="${doseId}"] .outcome`).filter({hasText:'Refused'}).waitFor({state:'attached'});
   await phone.locator('#quick').getByText('Write').click();
   const handover='Practice only. Afternoon handover completed.';
   assert.equal(await phone.locator('#team').count(),0);
@@ -202,6 +230,8 @@ test('Spark carer and administrator handover, account separation, suspension and
   manager.on('pageerror',e=>errors.push(e.message));
   await manager.goto(origin);
   await login(manager,managerEmail,managerPassword);
+  await manager.locator('#sharedPrn article').first().waitFor({state:'attached'});
+  await noMedicineEditor(manager);
   assert.deepEqual(await manager.locator('#accountPanel select option').allTextContents(),['Carer']);
   await manager.getByText(/Signed in as Care Manager/).waitFor();
   await manager.locator('#flagAlert .unread').first().click();
@@ -297,6 +327,18 @@ test('strict rules bind each login to the approved email and authenticator',asyn
     await assertFails(notes(approved));
     await assertFails(getDocsFromServer(collection(approved,'marSchedules')));
     await seed('access/'+uid,grant);
+    const schedule={name:'Practice only',date:'2026-01-01',due:'10:00',dose:'Practice dose'};
+    const prn={name:'Practice only',dose:'Sample',instructions:'Test only',intervalMinutes:120,periodMinutes:720,maxDoses:2};
+    for(const [path,fields] of [['marSchedules',schedule],['prnPrescriptions',prn]]){
+      const add=(db,data=fields)=>setDoc(doc(collection(db,path)),data);
+      if(role==='Administrator'){
+        await add(approved);
+        await assertFails(add(approved,{...fields,dose:''}));
+        await assertFails(add(session({firebase:{sign_in_provider:'password'}})));
+        await assertFails(add(session({auth_time:Math.floor(Date.now()/1000)-601})));
+        await assertFails(add(session({},{second_factor_identifier:'different'})));
+      }else await assertFails(add(approved));
+    }
     const login=Math.floor(Date.now()/1000);
     const actor=session({auth_time:login});
     const path='inviteRequests/'+uid;
@@ -333,6 +375,8 @@ test('strict rules bind each login to the approved email and authenticator',asyn
     await notes(changed);
     await seed('users/'+uid,{active:false,role});
     await assertFails(notes(changed));
+    await assertFails(setDoc(doc(collection(changed,'marSchedules')),schedule));
+    await assertFails(setDoc(doc(collection(changed,'prnPrescriptions')),prn));
   }
 });
 
@@ -473,6 +517,9 @@ test('verified password access requires explicit invitation and cannot replace a
     await seed('access',grant);
     if(role==='Administrator'){await assertFails(read(db));continue}
     await read(db);
+    await assertFails(setDoc(doc(collection(db,'marSchedules')),{name:'Practice',dose:'Example',due:'09:00',date:'2026-01-01'}));
+    await assertFails(setDoc(doc(collection(db,'prnPrescriptions')),{name:'Practice',dose:'Example',
+      instructions:'Fictional',intervalMinutes:120,periodMinutes:720,maxDoses:2}));
     await assertFails(read(client({email_verified:false})));
     await assertFails(read(client({auth_time:login-601})));
     if(role==='Care Manager'){

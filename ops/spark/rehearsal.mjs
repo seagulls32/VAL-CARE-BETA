@@ -14,7 +14,12 @@ export async function rehearsalRules({passwordOnlyDemo=false}={}){
   // Preserve the app's record validation. No legacy or account management rights.
   const startRecords=beta.indexOf('    match /marSchedules/',start);
   if(startRecords<0)throw Error('Care records missing');
-  const records='    match /displayNames/{uid} { allow read: if activeMember(); }\n'+beta.slice(startRecords);
+  const endMedicines=beta.indexOf('    function flagged(',startRecords);
+  if(endMedicines<0)throw Error('Medication rules boundary missing');
+  const medicines=beta.slice(startRecords,endMedicines)
+    .replaceAll('owner() || activeMember()', 'activeMember()')
+    .replaceAll('owner()', 'medicineAdmin()');
+  const records='    match /displayNames/{uid} { allow read: if activeMember(); }\n'+medicines+beta.slice(endMedicines);
   if(records.includes('request.auth != null')||records.includes('match /users/'))
     throw Error('Unexpected access path');
   return `rules_version = '2';
@@ -63,6 +68,7 @@ service cloud.firestore {
           grant().revokedAt.toMillis();
     }
     function activeMember() { return approved() && grant().fullLog == true; }
+    function medicineAdmin() { return activeMember() && role() == 'Administrator'; }
     function writer() { return activeMember() && role() != 'Family'; }
     function supervisor() { return activeMember() && role() in ['Administrator','Care Manager']; }
     // One immutable outstanding request per supervisor. Never a record grant.
@@ -126,6 +132,12 @@ export async function rehearsalPage(){
     html=result;
   }
   replace('demo-care-access',projectId);
+  // Only the two medication modules inherit the approved administrator role.
+  const meds=html.match(/function openPrn\([\s\S]*?(?=let temporarySession=false;)/)?.[0];
+  if(!meds?.includes('function openMar(')||meds.split('ownerUid').length!==5)
+    throw Error('Unexpected medication controls');
+  replace(meds,meds.replaceAll('user.uid===ownerUid',"role==='Administrator'")
+    .replaceAll('user.uid!==ownerUid',"role!=='Administrator'"));
   replace("$('loginform').onsubmit =",`(${phoneLogin.toString()})($('loginform'));
   $('loginform').onsubmit = event=>event.preventDefault();
   $('loginform').querySelector('button').onclick =`);
