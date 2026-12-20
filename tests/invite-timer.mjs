@@ -198,3 +198,22 @@ test('poll twice through the Apps Script entry point with one fictional password
   assert.equal(db('/users/'+account.uid).fields.pending.booleanValue,true);
   assert.throws(()=>db('/access/'+account.uid));
 });
+
+test('password activation requires an eligible profile, verified address and no existing factor',()=>{
+  const activate=runInNewContext(readFileSync('ops/spark/timer/Invites.gs','utf8')+'\nprocessActivation');
+  for(const role of ['Administrator','Care Manager','Carer','Family']){
+    const uid=randomUUID(),email=uid+'@example.invalid',login=Math.floor(Date.now()/1000);
+    const proof=db('/activationRequests/'+uid,{fields:{login:{integerValue:String(login)},factorId:str('verified-password')}},'PATCH');
+    const seed=flag=>db('/users/'+uid,{fields:{active:yes,pending:yes,createdBy:str(randomUUID()),passwordAccess:{booleanValue:flag},
+      email:str(email),role:str(role),createdAt:{timestampValue:new Date((login-10)*1000).toISOString()}}},'PATCH');
+    const run=(extra={})=>activate(root,proof,worker,()=>({localId:uid,email,emailVerified:true,...extra}));
+    seed(false);
+    assert.throws(()=>run());
+    seed(true);
+    assert.throws(()=>run({emailVerified:false}));
+    assert.throws(()=>run({mfaInfo:[{totpInfo:{},mfaEnrollmentId:'bound'}]}));
+    if(role==='Administrator'){assert.throws(()=>run());continue}
+    run();
+    assert.equal(db('/access/'+uid).fields.factorId.stringValue,'verified-password');
+  }
+});

@@ -441,3 +441,40 @@ test('only the invited user with a fresh matching two-step login can request act
   await seed(false);
   await assertFails(request(db));
 });
+
+test('verified password access requires explicit invitation and cannot replace administrator or enrolled MFA',async t=>{
+  assert.equal(process.env.FIRESTORE_EMULATOR_HOST,'127.0.0.1:8080');
+  const env=await initializeTestEnvironment({projectId,firestore:{rules:await rehearsalRules()}});
+  t.after(()=>env.cleanup());
+  for(const role of ['Administrator','Carer','Care Manager','Family']){
+    const uid=randomUUID(),email=uid+'@example.invalid',login=Math.floor(Date.now()/1000);
+    const claims={aud:projectId,email,email_verified:true,auth_time:login,firebase:{sign_in_provider:'password'}};
+    const client=(extra={})=>env.authenticatedContext(uid,{...claims,...extra}).firestore();
+    const db=client(),read=db=>getDocsFromServer(collection(db,'sharedCare'));
+    const seed=(path,value)=>env.withSecurityRulesDisabled(ctx=>setDoc(doc(ctx.firestore(),path,uid),value));
+    const profile={active:true,role,email,passwordAccess:true,createdAt:Timestamp.fromMillis((login-5)*1000)};
+    const grant={uid,email,role,fullLog:true,revokedAt:Timestamp.fromMillis(0),factorId:'verified-password'};
+    await seed('users',{...profile,pending:true});
+    const activate=()=>setDoc(doc(db,'activationRequests',uid),{login,factorId:grant.factorId});
+    if(role==='Administrator')await assertFails(activate());else await activate();
+    await assertFails(read(db));
+    await seed('users',{...profile,pending:false});
+    await seed('access',grant);
+    if(role==='Administrator'){await assertFails(read(db));continue}
+    await read(db);
+    await assertFails(read(client({email_verified:false})));
+    await assertFails(read(client({auth_time:login-601})));
+    if(role==='Care Manager'){
+      const queue=invitationQueue({uid,getIdTokenResult:async()=>({claims})},doc(db,'inviteRequests',uid),
+        {getDocFromServer,runTransaction,serverTimestamp},()=>true);
+      await queue({email:'new@example.invalid',role:'Carer',name:'Practice'});
+    }
+    await seed('users',{...profile,active:false});
+    await assertFails(read(db));
+    await seed('users',{...profile,passwordAccess:false});
+    await assertFails(read(db));
+    await seed('users',profile);
+    await seed('access',{...grant,factorId:'original-totp'});
+    await assertFails(read(db));
+  }
+});

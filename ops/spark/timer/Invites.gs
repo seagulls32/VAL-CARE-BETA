@@ -60,7 +60,8 @@ function processInvite(root,job,db,lookup,create,send){
   function authorised(version,state,extra=[]){
     const user=lookup(uid),factor=user.mfaInfo?.[0];
     check(user.localId===uid&&!user.disabled&&user.emailVerified===true&&user.email.toLowerCase()!==email&&
-      user.mfaInfo.length===1&&factor.totpInfo&&factor.mfaEnrollmentId&&factor.mfaEnrollmentId===f.factorId.stringValue&&
+      (f.factorId.stringValue==='verified-password'? !user.mfaInfo?.length :
+        user.mfaInfo?.length===1&&factor.totpInfo&&factor.mfaEnrollmentId&&factor.mfaEnrollmentId===f.factorId.stringValue)&&
       Number(user.validSince||0)*1000<=login);
     const transaction=db(':beginTransaction',{}).transaction;
     check(transaction);
@@ -69,7 +70,8 @@ function processInvite(root,job,db,lookup,create,send){
       const read=path=>docs.find(d=>d.found?.name===root+'/'+path+'/'+uid).found.fields;
       const p=read('users'),g=read('access'),r=p.role.stringValue;
       check(p.active.booleanValue===true&&p.email.stringValue===user.email&&g.uid.stringValue===uid&&
-        g.email.stringValue===user.email&&g.factorId.stringValue===factor.mfaEnrollmentId&&
+        g.email.stringValue===user.email&&g.factorId.stringValue===f.factorId.stringValue&&
+        (f.factorId.stringValue!=='verified-password'||(r==='Care Manager'&&p.passwordAccess?.booleanValue===true))&&
         g.fullLog.booleanValue===true&&g.role.stringValue===r&&Date.parse(g.revokedAt.timestampValue)<login&&
         ((r==='Administrator'&&['Administrator','Care Manager','Carer','Family'].includes(role))||
           (r==='Care Manager'&&role==='Carer'))&&created<=Date.now()&&Date.now()-login<600000);
@@ -83,7 +85,7 @@ function processInvite(root,job,db,lookup,create,send){
   check(typeof id==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(id)&&id!==uid);
   const add=(path,fields)=>({update:{name:root+'/'+path+'/'+id,fields},currentDocument:{exists:false}});
   const profile=add('users',{name:str(name.trim()),email:str(email),role:str(role),createdBy:str(uid),
-    active:{booleanValue:true},pending:{booleanValue:true}});
+    passwordAccess:{booleanValue:role!=='Administrator'},active:{booleanValue:true},pending:{booleanValue:true}});
   profile.updateTransforms=[{fieldPath:'createdAt',setToServerValue:'REQUEST_TIME'}];
   const pending=authorised(claimed,'mailPending',[profile,add('displayNames',{name:str(name.trim())})]);
   check(pending);
@@ -94,7 +96,7 @@ function processInvite(root,job,db,lookup,create,send){
   ]});
 }
 
-// Only strict rules can accept proof of a fresh verified TOTP sign-in.
+// Only strict rules can accept proof of a fresh verified sign-in.
 // Bind the grant to that factor and require another login after commit.
 function processActivation(root,job,db,lookup){
   const uid=job.name.split('/').pop(),proof=job.fields;
@@ -102,11 +104,13 @@ function processActivation(root,job,db,lookup){
   const login=Number(proof.login.integerValue)*1000;
   check(/^[A-Za-z0-9_-]{1,128}$/.test(uid)&&job.name===root+'/activationRequests/'+uid&&job.updateTime);
   const user=lookup(uid),factor=user.mfaInfo?.[0];
-  check(user.localId===uid&&user.emailVerified===true&&!user.disabled&&user.mfaInfo?.length===1&&
-    factor.totpInfo&&factor.mfaEnrollmentId&&factor.mfaEnrollmentId===proof.factorId.stringValue&&
+  const simple=proof.factorId.stringValue==='verified-password';
+  check(user.localId===uid&&user.emailVerified===true&&!user.disabled&&
+    (simple?!user.mfaInfo?.length:user.mfaInfo?.length===1&&
+    factor.totpInfo&&factor.mfaEnrollmentId&&factor.mfaEnrollmentId===proof.factorId.stringValue)&&
     Number(user.validSince||0)*1000<=login);
   const profile=db('/users/'+uid),p=profile.fields;
-  check(profile.updateTime&&p.active.booleanValue===true&&p.pending.booleanValue===true&&
+  check((!simple||(p.passwordAccess?.booleanValue===true&&p.role.stringValue!=='Administrator'))&&profile.updateTime&&p.active.booleanValue===true&&p.pending.booleanValue===true&&
     p.email.stringValue===user.email&&p.createdBy.stringValue&&p.createdBy.stringValue!==uid&&
     ['Administrator','Care Manager','Carer','Family'].includes(p.role.stringValue)&&
     Date.parse(p.createdAt.timestampValue)<login&&login<=Date.now()&&Date.now()-login<600000);

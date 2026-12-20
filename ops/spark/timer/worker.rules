@@ -42,7 +42,8 @@
         let job = get(/databases/$(database)/documents/inviteRequests/$(p.createdBy)).data;
         return job.state == 'claimed' && p.email == job.email && p.role == job.role && p.name == job.name
           && p.active == true && p.pending == true && p.createdAt == request.time
-          && p.keys().hasOnly(['email','role','name','active','pending','createdAt','createdBy'])
+          && p.passwordAccess == (p.role in ['Care Manager','Carer','Family'])
+          && p.keys().hasOnly(['passwordAccess','email','role','name','active','pending','createdAt','createdBy'])
           && getAfter(/databases/$(database)/documents/inviteRequests/$(p.createdBy)).data.target == uid;
       }
       allow get: if worker() && (exists(/databases/$(database)/documents/inviteRequests/$(uid))
@@ -63,7 +64,9 @@
       function bound(g) {
         let p = get(/databases/$(database)/documents/users/$(uid)).data;
         let proof = get(/databases/$(database)/documents/activationRequests/$(uid)).data;
-        return freshProof(proof) && p.createdAt.toMillis() < proof.login * 1000
+        return freshProof(proof)
+          && (proof.factorId != 'verified-password' || (p.get('passwordAccess',false) == true
+            && p.role in ['Care Manager','Carer','Family'])) && p.createdAt.toMillis() < proof.login * 1000
           && p.active == true && p.pending == true && g.uid == uid && g.email == p.email
           && g.role == p.role && g.factorId == proof.factorId && g.fullLog == true
           && g.revokedAt == request.time && g.keys().hasOnly(['uid','email','role','factorId','fullLog','revokedAt'])

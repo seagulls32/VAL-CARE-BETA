@@ -95,9 +95,9 @@ export function invitationQueue(user,ref,{getDocFromServer,runTransaction,server
   return async input=>{
     if(!input)return (await getDocFromServer(ref)).data();
     const {claims}=await user.getIdTokenResult();
-    const factorId=claims.firebase?.second_factor_identifier;
-    if(!factorId||claims.firebase.sign_in_second_factor!=='totp'||!claims.email_verified)
-      throw Error('Fresh two-step login required');
+    const factorId=claims.firebase?.second_factor_identifier??'verified-password';
+    if(!factorId||claims.firebase?.sign_in_provider!=='password'||!claims.email_verified)
+      throw Error('Fresh verified login required');
     const name=input.name.trim(),email=input.email.trim().toLowerCase();
     if(!name||!email)throw Error('Missing details');
     return runTransaction(ref.firestore,async tx=>{

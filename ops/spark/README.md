@@ -2,7 +2,7 @@
 
 Run `npm run rehearse:spark` with Chromium and the local Firebase emulators. All identities, grants and records are fictional. No credentials, server deployment, billing account, function or schedule are needed. The page only runs on loopback. The rules pin the token audience to a demo project. Never deploy this rehearsal or the beta hosting folder.
 
-The default rule generator requires a verified email and a Firebase TOTP claim. The rules test simulates those claims. The phone and tablet exercise explicitly selects password-only emulator mode. It does not prove MFA enrolment or real-device support. The test seeds separate administrator, care manager, carer and family profiles, each with a grant keyed by its account ID and bound to the matching role. Each requires an explicit fullLog grant to read shared notes and medication records. The manager can acknowledge and resolve flagged handovers. The carer can read the follow-up but cannot acknowledge on behalf of a supervisor. The rehearsal replaces the demo team editor and omits the rota. The carer cannot change administrator notes or close a different account’s sessions. No client can directly add users, change roles, replace that grant or access the legacy logbook.
+The strict rules require verified email. Administrators and existing authenticator grants also require a matching TOTP claim. The rules test simulates those claims. The phone and tablet exercise explicitly selects password-only emulator mode. It does not prove MFA enrolment or real-device support. The test seeds separate administrator, care manager, carer and family profiles, each with a grant keyed by its account ID and bound to the matching role. Each requires an explicit fullLog grant to read shared notes and medication records. The manager can acknowledge and resolve flagged handovers. The carer can read the follow-up but cannot acknowledge on behalf of a supervisor. The rehearsal replaces the demo team editor and omits the rota. The carer cannot change administrator notes or close a different account’s sessions. No client can directly add users, change roles, replace that grant or access the legacy logbook.
 
 Firestore checks the original login time against server time on each protected request. Access expires after ten minutes even with continued activity. Signing out online advances a cutoff for all devices using the same account. A fresh login must be later than that cutoff. Mobile background suspension can delay visual updates. Offline lock clears the local view but cannot confirm remote logout. Revoking access does not erase information already viewed. This design does not provide per-device revocation. A captured valid token could remain usable during the access window. Test actual device locking, loss of connectivity and recovery independently before any rollout.
 
@@ -14,7 +14,7 @@ Use the read-only Cloud Shell readiness check to establish current billing and a
 
 ## Carer approval rehearsal
 
-Each carer needs a separate account and a private authenticator. Confirm the carer's identity, authority, scope and end date independently. Keep the account without a grant during setup. Check recovery arrangements and a fresh sign-in before approval. Never collect passwords, setup keys or codes.
+Each carer needs a separate account. Confirm the carer's identity, authority, scope and end date independently. Keep the account without a grant during setup. Check recovery arrangements and a fresh sign-in before approval. Never collect passwords, setup keys or codes.
 
 The strict emulator grant also matches the verified email and Firebase second_factor_identifier from the sign-in token. The identifier names an enrolled factor, not a physical device. Confirm the claim on a real sign-in before considering rollout. A replacement factor or changed address needs review. Suspend the profile immediately on loss or departure, since a previously issued token can retain old claims. Revoke sessions and require a fresh login after recovery. No automatic shift expiry is implemented.
 
@@ -26,7 +26,7 @@ The rehearsal seeds fictional schedules with privileged test fixtures. Client pr
 
 ## In-app invitations (local only)
 
-Administrators can invite each role. Care Managers can invite and suspend carers only. The panel requests a Firebase password reset email after account creation and offers resend for pending accounts. The invitation authorises full history for the selected role. A pending profile has no grant. Activation requires a verified email and fresh password plus TOTP sign-in matching the enrolled factor. Suspended profiles fail the active check. The original administrator is protected from suspension.
+Administrators can invite each role. Care Managers can invite and suspend carers only. The panel requests a Firebase password reset email after account creation and offers resend for pending accounts. The invitation authorises full history for the selected role. A pending profile has no grant. Activation requires a verified email and a fresh sign-in using the permitted method. Suspended profiles fail the active check. The original administrator is protected from suspension.
 
 The dashboard tests check panel visibility and role options. A separate phone-sized test mounts the account endpoint on loopback with emulated Auth and Firestore, simulated token verification, simulated enrolled factors and a mail stub. It cannot establish delivery or real MFA setup.
 
@@ -54,13 +54,13 @@ The strict rehearsal allows administrators to read the roster. Care Managers mus
 
 ## First activation experiment
 
-A pending active invitee with a verified email and a fresh matching TOTP login can read their own profile and submit the signed-in factor identifier and login time. Rules check these values against the Firebase token. This step grants no record access. The private timer checks Auth for one matching enrolled factor and confirms the pending profile, email, login age and revocation cutoff. A conditional commit consumes the request, ends pending status and creates a new grant bound to the original role and factor. A fresh login after commit is required. Existing grants cannot be replaced.
+A pending active invitee with a verified email and a fresh matching login can read their own profile and submit the login binding and login time. Rules check these values against the Firebase token. This step grants no record access. The private timer checks Auth for one matching enrolled factor or the explicit password-only policy with no enrolled factor and confirms the pending profile, email, login age and revocation cutoff. A conditional commit consumes the request, ends pending status and creates a new grant bound to the original role and factor. A fresh login after commit is required. Existing grants cannot be replaced.
 
 This adds a one-time wait and second sign-in for new users. Five minutes is the proposed timer interval, not a delivery guarantee. No timer is installed. Real setup, scheduling, least-privilege authorisation, failure recovery and device tests remain open. The emulator tests simulate claims and Auth lookup and test each component separately.
 
 ## Invitation to first login
 
-After setting the password from the invitation, return to the practice sign-in screen and choose Set up two-step sign-in. The setup page uses in-memory authentication only. If Firebase reports an unverified address, it requests a verification message and signs out. Follow that message privately, return to setup and complete enrolment. A fresh sign-in requests activation. The local tests check the password reset against the timer-created identity and the verification message on a separate unverified phone fixture. Real delivery, enrolment and callback navigation remain untested.
+After setting the password from the invitation, new carers, managers and family sign in directly. New administrators choose Set up two-step sign-in. The setup page uses in-memory authentication only. If Firebase reports an unverified address, it requests a verification message and signs out. Follow that message privately, return to setup and complete enrolment. A fresh sign-in requests activation. The local tests check the password reset against the timer-created identity and the verification message on a separate unverified phone fixture. Real delivery, enrolment and callback navigation remain untested.
 
 ## Google access boundary
 
@@ -80,3 +80,9 @@ Only the strict rehearsal includes timer/worker.rules. A dedicated fictional Fir
 The worker may poll the two queues and read individual profiles and grants associated with outstanding work. Rules constrain invitation state changes and tie pending profiles to the submitted email, role, name and creator. Grant creation requires a fresh activation request and atomic consumption of that request with the matching profile and factor. The timer remains trusted for checking the Auth account. Account metadata is sensitive even when clinical documents are inaccessible.
 
 Local tests seed fictional data with emulator privileges and exercise the processor using a real emulator-issued Firebase ID token. The adapter routing test uses fake network responses. Neither test verifies effective cloud IAM permissions, quotas or delivery. No trigger, cloud IAM binding, worker account or rules have been installed remotely.
+
+## Personal phone sign-in
+
+New Carer, Care Manager and Family invitations from this rehearsal carry passwordAccess. A verified password session can open records only with this explicit profile flag and an active matching verified-password grant. That reserved value describes single-factor access. It is never a TOTP identifier. Existing factor-bound grants are unchanged. The ten-minute expiry and suspension checks still apply.
+
+The form uses username and current-password autocomplete. On a private device a password manager can ask for a fingerprint before autofill. Firebase cannot tell whether autofill or a fingerprint was used. A stolen password can still be used elsewhere while access is active. Never save passwords on shared phones. Samsung Pass and the new onboarding path still need real-device testing. This change is local to the rehearsal.

@@ -24,11 +24,24 @@ service cloud.firestore {
     function recentLogin() {
       return request.auth != null && request.auth.uid != 'practice-invite-worker' && request.auth.token.aud == 'demo-spark-care'
         && request.auth.token.firebase.sign_in_provider == 'password'
-        ${passwordOnlyDemo?'':`&& request.auth.token.email_verified == true
-        && request.auth.token.firebase.sign_in_second_factor == 'totp'`}
+        ${passwordOnlyDemo?'':`&& request.auth.token.email_verified == true`}
         && request.auth.token.auth_time is int
         && request.auth.token.auth_time * 1000 <= request.time.toMillis()
         && request.auth.token.auth_time * 1000 > request.time.toMillis() - 600000;
+    }
+    function loginBinding() {
+      let f = request.auth.token.firebase;
+      return f.get('sign_in_second_factor','') == 'totp'
+        ? f.get('second_factor_identifier','')
+        : (!('sign_in_second_factor' in f) && !('second_factor_identifier' in f) ? 'verified-password' : '');
+    }
+    function matchesLogin(p) {
+      let binding = loginBinding();
+      return binding is string && binding.size() > 0 &&
+        (binding == 'verified-password'
+          ? (p.role in ['Care Manager','Carer','Family'] && p.get('passwordAccess',false) == true
+             && !('sign_in_second_factor' in request.auth.token.firebase))
+          : request.auth.token.firebase.sign_in_second_factor == 'totp');
     }
     function grant() {
       return get(/databases/$(database)/documents/access/$(request.auth.uid)).data;
@@ -41,9 +54,8 @@ service cloud.firestore {
         ${passwordOnlyDemo?'':`&& request.auth.token.email is string
         && request.auth.token.email.size() > 0
         && grant().email == request.auth.token.email
-        && request.auth.token.firebase.second_factor_identifier is string
-        && request.auth.token.firebase.second_factor_identifier.size() > 0
-        && grant().factorId == request.auth.token.firebase.second_factor_identifier`}
+        && matchesLogin(get(/databases/$(database)/documents/users/$(request.auth.uid)).data)
+        && grant().factorId == loginBinding()`}
         && grant().uid == request.auth.uid && grant().role == role()
         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.active == true
         && request.auth.token.auth_time * 1000 >
@@ -72,13 +84,12 @@ service cloud.firestore {
       let p = get(/databases/$(database)/documents/users/$(uid)).data;
       return recentLogin() && uid == request.auth.uid && p.active == true && p.pending == true
         && p.email == request.auth.token.email && p.createdAt.toMillis() < request.auth.token.auth_time * 1000
-        && request.auth.token.firebase.second_factor_identifier is string
-        && request.auth.token.firebase.second_factor_identifier.size() > 0;
+        && matchesLogin(p);
     }
     match /activationRequests/{uid} {
       allow create, update: if pendingLogin(uid)
         && request.resource.data.keys().hasOnly(['factorId','login'])
-        && request.resource.data.factorId == request.auth.token.firebase.second_factor_identifier
+        && request.resource.data.factorId == loginBinding()
         && request.resource.data.login == request.auth.token.auth_time;
     }`}
     match /access/{uid} {
@@ -115,7 +126,8 @@ export async function rehearsalPage(){
   }
   replace('demo-care-access',projectId);
   replace('<button>Sign in</button></form>',`<button>Sign in</button></form>
-  <p>New here? Set your password using the emailed link, then return here.</p>
+  <p>New here? Set your password using the emailed link, then return here and sign in. On your own locked phone you can use saved passwords, including Samsung Pass where supported.</p>
+  <strong>Administrators only</strong>
   <a href="/setup" style="display:block;padding:12px;color:#12655e;font-weight:bold">Set up two-step sign-in</a>`);
   replace('Sign in to check administrator access.','Sign in for practice.');
   replace(/<header>.*?<\/aside>/,'<header><h2>Care records · Practice</h2></header><aside>Fictional entries only. Sign in again after ten minutes. Online sign-out closes your sessions on all devices.</aside>');
@@ -179,15 +191,15 @@ export async function rehearsalPage(){
       if(current()&&!idleExpired)status('One minute left. Save your work now. Sign in again when time runs out.');
     },Math.max(0,expiry-Date.now()-60000));
     status('Checking account access…');
-    if(claims.firebase?.sign_in_second_factor==='totp'){
+    if(claims.email_verified===true){
       const own=await getDocFromServer(doc(db,'users',user.uid));
       if(!current())return;
       if(own.data()?.pending===true){
         await setDoc(doc(db,'activationRequests',user.uid),{
-          factorId:claims.firebase.second_factor_identifier,login:claims.auth_time});
+          factorId:claims.firebase.second_factor_identifier??'verified-password',login:claims.auth_time});
         if(!current())return;
         await signOut(auth);
-        status('Activation requested. Wait five minutes, then sign in again with a new code.');
+        status('Activation requested. Wait five minutes, then sign in again.');
         return;
       }
       if(!current())return;
