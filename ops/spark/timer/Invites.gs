@@ -9,9 +9,10 @@ function pollInvites(){
     if(token!==false&&!token)throw Error('Missing credential');
     const options={followRedirects:false,muteHttpExceptions:true,
       headers:token?{Authorization:'Bearer '+token}:{}};
+    if(url===accounts||url===accounts+':lookup')options.headers['x-goog-user-project']=project;
     if(data)Object.assign(options,{method:'post',contentType:'application/json',payload:JSON.stringify(data)});
     const r=UrlFetchApp.fetch(url,options);
-    if(r.getResponseCode()!==200)throw Error('Request failed');
+    if(r.getResponseCode()!==200)throw Error((url.startsWith(api)?'Identity':'Database')+' HTTP '+r.getResponseCode());
     return JSON.parse(r.getContentText());
   }
   const lookup=uid=>call(accounts+':lookup',{localId:[uid]},ScriptApp.getOAuthToken()).users[0];
