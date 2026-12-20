@@ -15,6 +15,10 @@ function pollInvites(){
   }
   const root='projects/'+project+'/databases/(default)/documents';
   const db=(path,data)=>call('https://firestore.googleapis.com/v1/'+root+path,data);
+  for(const proof of db('/activationRequests?pageSize=20').documents||[]){
+    try{processActivation(root,proof,db,uid=>call(accounts+':lookup',{localId:[uid]}).users[0])}
+    catch{console.warn('Check activation status privately.')}
+  }
   const jobs=db('/inviteRequests?pageSize=20');
   for(const job of jobs.documents||[]){
     if(job.fields?.state)continue;
@@ -79,5 +83,33 @@ function processInvite(root,job,db,lookup,create,send){
   commit({writes:[
     add('inviteReceipts',{actor:str(uid),state:str('mailRequested'),requestedAt:f.createdAt}),
     {delete:job.name,currentDocument:{updateTime:pending}}
+  ]});
+}
+
+// Only strict rules can accept proof of a fresh verified TOTP sign-in.
+// Bind the grant to that factor and require another login after commit.
+function processActivation(root,job,db,lookup){
+  const uid=job.name.split('/').pop(),proof=job.fields;
+  const check=ok=>{if(!ok)throw Error('Activation denied')};
+  const login=Number(proof.login.integerValue)*1000;
+  check(/^[A-Za-z0-9_-]{1,128}$/.test(uid)&&job.name===root+'/activationRequests/'+uid&&job.updateTime);
+  const user=lookup(uid),factor=user.mfaInfo?.[0];
+  check(user.localId===uid&&user.emailVerified===true&&!user.disabled&&user.mfaInfo?.length===1&&
+    factor.totpInfo&&factor.mfaEnrollmentId&&factor.mfaEnrollmentId===proof.factorId.stringValue&&
+    Number(user.validSince||0)*1000<=login);
+  const profile=db('/users/'+uid),p=profile.fields;
+  check(profile.updateTime&&p.active.booleanValue===true&&p.pending.booleanValue===true&&
+    p.email.stringValue===user.email&&p.createdBy.stringValue&&p.createdBy.stringValue!==uid&&
+    ['Administrator','Care Manager','Carer','Family'].includes(p.role.stringValue)&&
+    Date.parse(p.createdAt.timestampValue)<login&&login<=Date.now()&&Date.now()-login<600000);
+  const timestamp=fieldPath=>({fieldPath,setToServerValue:'REQUEST_TIME'});
+  db(':commit',{writes:[
+    {delete:job.name,currentDocument:{updateTime:job.updateTime}},
+    {update:{name:root+'/users/'+uid,fields:{pending:{booleanValue:false}}},
+      updateMask:{fieldPaths:['pending']},currentDocument:{updateTime:profile.updateTime},
+      updateTransforms:[timestamp('activatedAt')]},
+    {update:{name:root+'/access/'+uid,fields:{uid:{stringValue:uid},role:p.role,email:p.email,
+      factorId:proof.factorId,fullLog:{booleanValue:true}}},currentDocument:{exists:false},
+      updateTransforms:[timestamp('revokedAt')]}
   ]});
 }

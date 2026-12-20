@@ -107,3 +107,29 @@ export function invitationQueue(user,ref,{getDocFromServer,runTransaction,server
     });
   };
 }
+
+// Always use a server read. A cached roster could outlive a manager's authority.
+export function rosterRequest(db,role,{collection,query,where,getDocsFromServer,doc,runTransaction,serverTimestamp},live){
+  return async(user,action,input)=>{
+    if(!live()||!['Administrator','Care Manager'].includes(role))throw Error('Access denied');
+    const users=collection(db,'users');
+    if(action==='list'){
+      const source=role==='Administrator'?users:query(users,where('role','==','Carer'));
+      const snap=await getDocsFromServer(source);
+      if(!live())throw Error('Session ended');
+      return {users:snap.docs.filter(d=>d.id!==user.uid).map(d=>{
+        const {name,email,role,active,pending,createdBy}=d.data();
+        return {uid:d.id,name,email,role,active,pending:pending===true,owner:!createdBy||createdBy===d.id};
+      })};
+    }
+    if(action!=='suspend'||!input?.uid||input.uid===user.uid||input.uid.includes('/'))throw Error('Access denied');
+    const ref=doc(users,input.uid);
+    await runTransaction(db,async tx=>{
+      const target=(await tx.get(ref)).data();
+      if(!live()||!target?.active||!target.createdBy||target.createdBy===input.uid||
+        (role==='Care Manager'&&target.role!=='Carer'))throw Error('Access denied');
+      tx.update(ref,{active:false,updatedAt:serverTimestamp(),updatedBy:user.uid});
+    });
+    return {ok:true};
+  };
+}

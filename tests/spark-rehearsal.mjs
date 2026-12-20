@@ -1,4 +1,4 @@
-import {accountPanel,invitationQueue} from '../ops/spark/accounts.mjs';
+import {accountPanel,invitationQueue,rosterRequest} from '../ops/spark/accounts.mjs';
 import {setupPage} from '../ops/spark/setup-page.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,7 +7,7 @@ import {readFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {chromium} from 'playwright-core';
 import {initializeTestEnvironment,assertFails} from '@firebase/rules-unit-testing';
-import {runTransaction,doc,getDocFromServer,setDoc,updateDoc,serverTimestamp,Timestamp,collection,getDocsFromServer} from 'firebase/firestore';
+import {query,where,runTransaction,doc,getDocFromServer,setDoc,updateDoc,serverTimestamp,Timestamp,collection,getDocsFromServer} from 'firebase/firestore';
 import {rehearsalPage,rehearsalRules,projectId} from '../ops/spark/rehearsal.mjs';
 
 test('Spark carer and administrator handover, account separation, suspension and expiry',async t=>{
@@ -339,16 +339,21 @@ test('phone invitation form submits once under strict rules and reports stalled 
   t.after(()=>browser.close());
   const page=await browser.newPage({viewport:{width:360,height:740}});
   page.setDefaultTimeout(6000);
+  const carer=randomUUID();
+  await seed('users/'+carer,{active:true,role:'Carer',name:'Phone cover',email:'phone@example.invalid',createdBy:uid});
+  const request=rosterRequest(db,role,{collection,query,where,getDocsFromServer,doc,runTransaction,serverTimestamp},()=>true);
+  await page.exposeFunction('manage',(_,action,input)=>request({uid},action,input));
   await page.exposeFunction('submitInvitation',async input=>{
     const job=await queue(input);
     return job&&{email:job.email,state:job.state,login:job.login};
   });
   await page.setContent(`<main></main><script>
     (${accountPanel.toString()})({root:document.querySelector('main'),role:'Care Manager',
-      live:()=>true,queue:window.submitInvitation});
+      live:()=>true,request:window.manage,queue:window.submitInvitation});
   </script>`);
   page.on('dialog',d=>d.accept());
   await page.locator('summary').click();
+  await page.getByText(/No invitation waiting/).waitFor();
   await page.getByLabel('Name').fill('Practice');
   await page.getByLabel('Email').fill('Cover@example.invalid');
   const add=page.getByText('Add user',{exact:true});
@@ -363,4 +368,73 @@ test('phone invitation form submits once under strict rules and reports stalled 
   await page.getByText('Check invitation',{exact:true}).click();
   await page.getByText(/Setup email unconfirmed/).waitFor();
   assert.ok(await add.isDisabled());
+  await page.getByText('Show users').click();
+  const row=page.locator('div p').filter({hasText:'phone@example.invalid'});
+  await row.getByText('Suspend',{exact:true}).click();
+  await page.getByText('Access suspended.').waitFor();
+  assert.match(await row.textContent(),/Suspended/);
+  assert.equal((await getDocFromServer(doc(db,'users',carer))).data().active,false);
+});
+
+test('strict roster limits and immediate suspension without an account server',async t=>{
+  assert.equal(process.env.FIRESTORE_EMULATOR_HOST,'127.0.0.1:8080');
+  const env=await initializeTestEnvironment({projectId,firestore:{rules:await rehearsalRules()}});
+  t.after(()=>env.cleanup());
+  const owner=randomUUID();
+  async function member(role,uid=randomUUID()){
+    const email=uid+'@example.invalid',factorId=randomUUID();
+    const db=env.authenticatedContext(uid,{email,email_verified:true,aud:projectId,auth_time:Math.floor(Date.now()/1000),
+      firebase:{sign_in_provider:'password',sign_in_second_factor:'totp',second_factor_identifier:factorId}}).firestore();
+    await env.withSecurityRulesDisabled(async ctx=>{
+      const store=ctx.firestore();
+      await setDoc(doc(store,'users',uid),{role,email,active:true,createdBy:owner});
+      await setDoc(doc(store,'access',uid),{uid,role,email,fullLog:true,factorId,revokedAt:Timestamp.fromMillis(0)});
+    });
+    const request=rosterRequest(db,role,{collection,query,where,getDocsFromServer,doc,runTransaction,serverTimestamp},()=>true);
+    return {db,uid,list:()=>request({uid},'list'),stop:target=>request({uid},'suspend',{uid:target.uid}),
+      change:(target,extra={})=>updateDoc(doc(db,'users',target.uid),{active:false,updatedAt:serverTimestamp(),updatedBy:uid,...extra})};
+  }
+  const original=await member('Administrator',owner),admin=await member('Administrator');
+  const manager=await member('Care Manager'),family=await member('Family'),carer=await member('Carer');
+  const roster=(await manager.list()).users;
+  assert.ok(roster.some(p=>p.uid===carer.uid));
+  assert.ok(roster.every(p=>p.role==='Carer'));
+  assert.ok((await admin.list()).users.some(p=>p.uid===owner&&p.owner));
+  await assertFails(getDocsFromServer(collection(manager.db,'users')));
+  await assertFails(getDocsFromServer(collection(family.db,'users')));
+  await assertFails(getDocFromServer(doc(manager.db,'users',family.uid)));
+  for(const attempt of [()=>admin.change(original),()=>admin.change(admin),()=>family.change(carer),
+    ()=>manager.change(family),()=>manager.change(admin),()=>manager.change(carer,{role:'Administrator'}),
+    ()=>manager.change(carer,{updatedBy:owner})])await assertFails(attempt());
+  const records=()=>getDocsFromServer(collection(carer.db,'sharedCare'));
+  await records();
+  await manager.stop(carer);
+  await assertFails(records());
+  await assertFails(admin.change(carer,{active:true}));
+  await admin.stop(manager);
+  await assertFails(manager.list());
+  await original.stop(admin);
+  await assertFails(admin.list());
+});
+
+test('only the invited user with a fresh matching two-step login can request activation',async t=>{
+  const env=await initializeTestEnvironment({projectId,firestore:{rules:await rehearsalRules()}});
+  t.after(()=>env.cleanup());
+  const uid=randomUUID(),email=uid+'@example.invalid',factorId=randomUUID(),login=Math.floor(Date.now()/1000);
+  const seed=active=>env.withSecurityRulesDisabled(ctx=>setDoc(doc(ctx.firestore(),'users',uid),
+    {email,active,pending:true,createdAt:Timestamp.fromMillis((login-5)*1000),role:'Carer'}));
+  await seed(true);
+  const client=(overrides={})=>env.authenticatedContext(uid,{auth_time:login,email,email_verified:true,aud:projectId,
+    firebase:{sign_in_provider:'password',sign_in_second_factor:'totp',second_factor_identifier:factorId},...overrides}).firestore();
+  const request=(db,patch={})=>setDoc(doc(db,'activationRequests',uid),{login,factorId,...patch});
+  const db=client();
+  await getDocFromServer(doc(db,'users',uid));
+  await assertFails(getDocsFromServer(collection(db,'sharedCare')));
+  for(const change of [{email_verified:false},{email:'wrong@example.invalid'},{firebase:{sign_in_provider:'password'}}])
+    await assertFails(request(client(change)));
+  for(const patch of [{role:'Administrator'},{factorId:'replacement'},{login:login-10}])await assertFails(request(db,patch));
+  await request(db);
+  await assertFails(getDocsFromServer(collection(db,'sharedCare')));
+  await seed(false);
+  await assertFails(request(db));
 });

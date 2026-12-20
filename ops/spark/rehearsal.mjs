@@ -1,4 +1,4 @@
-import {accountPanel,invitationQueue} from './accounts.mjs';
+import {accountPanel,invitationQueue,rosterRequest} from './accounts.mjs';
 // Offline build for the local emulator suite. Never output to a hosting directory.
 import {readFile} from 'node:fs/promises';
 import {authenticatorPrompt} from './challenge.mjs';
@@ -67,6 +67,19 @@ service cloud.firestore {
       allow create: if supervisor() && uid == request.auth.uid && validInvitation(request.resource.data);
       allow get: if supervisor() && uid == request.auth.uid;
     }`}
+    ${passwordOnlyDemo?'':`function pendingLogin(uid) {
+      let p = get(/databases/$(database)/documents/users/$(uid)).data;
+      return recentLogin() && uid == request.auth.uid && p.active == true && p.pending == true
+        && p.email == request.auth.token.email && p.createdAt.toMillis() < request.auth.token.auth_time * 1000
+        && request.auth.token.firebase.second_factor_identifier is string
+        && request.auth.token.firebase.second_factor_identifier.size() > 0;
+    }
+    match /activationRequests/{uid} {
+      allow create, update: if pendingLogin(uid)
+        && request.resource.data.keys().hasOnly(['factorId','login'])
+        && request.resource.data.factorId == request.auth.token.firebase.second_factor_identifier
+        && request.resource.data.login == request.auth.token.auth_time;
+    }`}
     match /access/{uid} {
       allow get: if approved() && request.auth.uid == uid;
       allow update: if approved() && request.auth.uid == uid
@@ -76,6 +89,18 @@ service cloud.firestore {
     }
     match /users/{uid} {
       allow get: if approved() && uid == request.auth.uid;
+      ${passwordOnlyDemo?'':`allow get: if pendingLogin(uid);
+      function managesTarget() {
+        return supervisor() && (role() == 'Administrator' || resource.data.role == 'Carer');
+      }
+      allow get, list: if managesTarget();
+      allow update: if managesTarget() && uid != request.auth.uid
+        && resource.data.createdBy is string && resource.data.createdBy.size() > 0
+        && resource.data.createdBy != uid && resource.data.active == true
+        && request.resource.data.active == false
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active','updatedBy','updatedAt']);`}
     }
 `+records;
 }
@@ -93,7 +118,8 @@ export async function rehearsalPage(){
   replace('</style>', '#quick button:nth-child(n){flex:1 1 0}#quick{flex-wrap:nowrap}#quick button:last-child{background:#11695f}</style>');
   // Exclude team provisioning and shift listeners from the practice build.
   replace(/function openTeam[\s\S]*?function closeShared/, 'function closeShared');
-  replace('openTeam(user,role,live);',`(${accountPanel.toString()})({root:panel,user,role,request:careRequest,
+  replace('openTeam(user,role,live);',`(${accountPanel.toString()})({root:panel,user,role,
+    request:(${rosterRequest.toString()})(db,role,{collection,query,where,getDocsFromServer,doc,runTransaction,serverTimestamp},live),
     queue:(${invitationQueue.toString()})(user,doc(db,'inviteRequests',user.uid),{getDocFromServer,runTransaction,serverTimestamp},live),
     send:email=>sendPasswordResetEmail(auth,email),live});`);
   replace("fetch('/api/care'", "fetch('/api/accounts'");
@@ -116,7 +142,7 @@ export async function rehearsalPage(){
         }
       }
     }`);
-  replace('import {getFirestore,','import {updateDoc,getFirestore,');
+  replace('import {getFirestore,','import {getDocsFromServer,updateDoc,getFirestore,');
   replace('let previousIdleUid;',`let previousIdleUid, hardStop, warning, expiry=0;
   const enforceExpiry=()=>{
     if(expiry && Date.now()>=expiry && !idleExpired)lockAndSignOut();
@@ -150,7 +176,16 @@ export async function rehearsalPage(){
     },Math.max(0,expiry-Date.now()-60000));
     status('Checking account access…');
     if(claims.firebase?.sign_in_second_factor==='totp'){
-      await careRequest(user,'activate');
+      const own=await getDocFromServer(doc(db,'users',user.uid));
+      if(!current())return;
+      if(own.data()?.pending===true){
+        await setDoc(doc(db,'activationRequests',user.uid),{
+          factorId:claims.firebase.second_factor_identifier,login:claims.auth_time});
+        if(!current())return;
+        await signOut(auth);
+        status('Activation requested. Wait five minutes, then sign in again with a new code.');
+        return;
+      }
       if(!current())return;
     }
     let opened=false,grantRole,profileRole;

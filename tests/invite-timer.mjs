@@ -56,3 +56,26 @@ test('private invitation timer against local Firestore and Auth',()=>{
     }else assert.equal(db('/inviteRequests/'+uid).fields.state.stringValue,'mailPending');
   }
 });
+
+test('activation checks the current factor and suspension and never overwrites a grant',()=>{
+  const activate=runInNewContext(readFileSync('ops/spark/timer/Invites.gs','utf8')+'\nprocessActivation');
+  const uid=randomUUID(),email=uid+'@example.invalid',login=Math.floor(Date.now()/1000);
+  const user={localId:uid,email,emailVerified:true,mfaInfo:[{totpInfo:{},mfaEnrollmentId:'practice'}]};
+  const proof=db('/activationRequests/'+uid,{fields:{login:{integerValue:String(login)},factorId:str('practice')}},'PATCH');
+  const profile=active=>db('/users/'+uid,{fields:{active:{booleanValue:active},pending:yes,createdBy:str(randomUUID()),
+    email:str(email),role:str('Family'),createdAt:{timestampValue:new Date((login-10)*1000).toISOString()}}},'PATCH');
+  const run=(extra={})=>activate(root,proof,db,()=>({...user,...extra}));
+  profile(false);
+  assert.throws(()=>run());
+  profile(true);
+  for(const extra of [{disabled:true},{emailVerified:false},{mfaInfo:[]},{mfaInfo:[...user.mfaInfo,...user.mfaInfo]},
+    {mfaInfo:[{totpInfo:{},mfaEnrollmentId:'other'}]}])assert.throws(()=>run(extra));
+  assert.throws(()=>db('/access/'+uid));
+  run();
+  const grant=db('/access/'+uid).fields;
+  assert.equal(grant.factorId.stringValue,'practice');
+  assert.equal(grant.role.stringValue,'Family');
+  assert.ok(Date.parse(grant.revokedAt.timestampValue)>=login*1000);
+  assert.equal(db('/users/'+uid).fields.pending.booleanValue,false);
+  assert.throws(()=>run());
+});
