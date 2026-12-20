@@ -4,12 +4,12 @@ import {initializeTestEnvironment,assertFails} from '@firebase/rules-unit-testin
 import {setDoc,doc,getDocFromServer,deleteDoc,Timestamp,serverTimestamp,runTransaction} from 'firebase/firestore';
 import {familyRules} from '../ops/live/family/rules.mjs';
 import {invitationQueue} from '../ops/spark/accounts.mjs';
-test('one family invitation per active TOTP admin, records and activation locked',async t=>{
+for(const invited of ['Administrator','Family'])test('one invitation for '+invited+' per active TOTP admin, records and activation locked',async t=>{
   assert.equal(process.env.FIRESTORE_EMULATOR_HOST,'127.0.0.1:8080');
   const projectId='demo-spark-care',now=Math.floor(Date.now()/1000);
   const env=await initializeTestEnvironment({projectId,firestore:{rules:familyRules(Date.now()+86400000).replaceAll('care-records-live',projectId)}});
   t.after(()=>env.cleanup());
-  const email='admin@example.invalid',uid='testadmin',role='Administrator';
+  const email='admin@example.invalid',uid='testadmin'+invited,role='Administrator';
   await env.withSecurityRulesDisabled(async ctx=>{
     const db=ctx.firestore();
     await setDoc(doc(db,'users',uid),{active:true,role,email});
@@ -25,10 +25,10 @@ test('one family invitation per active TOTP admin, records and activation locked
     await assertFails(setDoc(doc(db,path,uid),{active:true}));
   }
   const queue=invitationQueue({uid,getIdTokenResult:async()=>({claims})},doc(db,'inviteRequests',uid),{getDocFromServer,runTransaction,serverTimestamp},()=>true,doc(db,'familyPreview',uid));
-  const input={name:'Test',email:'family@example.invalid',role:'Family'};
-  await assertFails(queue({...input,role:'Administrator'}));
+  const input={name:'Test',email:'family@example.invalid',role:invited};
+  await assertFails(queue({...input,role:'Care Manager'}));
   await queue(input);
-  assert.equal((await queue()).role,'Family');
+  assert.equal((await queue()).role,invited);
   await env.withSecurityRulesDisabled(ctx=>deleteDoc(doc(ctx.firestore(),'inviteRequests',uid)));
   assert.equal((await queue()).state,'processed');
   await assertFails(queue(input));

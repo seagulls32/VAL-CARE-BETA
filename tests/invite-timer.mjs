@@ -49,15 +49,15 @@ const str=stringValue=>({stringValue}),yes={booleanValue:true};
 test('private invitation timer against local Firestore and Auth',()=>{
   assert.equal(process.env.FIRESTORE_EMULATOR_HOST,'127.0.0.1:8080');
   assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST,'127.0.0.1:9099');
-  for(const scenario of ['success','forbidden','withdraw','mailFailure','expired']){
+  for(const scenario of ['success','admin','forbidden','withdraw','mailFailure','expired']){
     const uid=randomUUID(),email=uid+'@example.invalid',target=randomUUID()+'@example.invalid';
     const set=(path,fields)=>db('/'+path+'/'+uid,{fields},'PATCH');
-    const profile={role:str('Care Manager'),email:str(email),active:yes};
+    const profile={role:str(scenario==='admin'?'Administrator':'Care Manager'),email:str(email),active:yes};
     set('users',profile);
     set('access',{...profile,uid:str(uid),factorId:str('practice'),fullLog:yes,revokedAt:{timestampValue:new Date(0).toISOString()}});
     const now=Date.now()-(scenario==='expired'?700000:0);
     const job=set('inviteRequests',{actor:str(uid),email:str(target),factorId:str('practice'),name:str('Practice'),
-      role:str(scenario==='forbidden'?'Administrator':'Carer'),createdAt:{timestampValue:new Date(now).toISOString()},
+      role:str(['admin','forbidden'].includes(scenario)?'Administrator':'Carer'),createdAt:{timestampValue:new Date(now).toISOString()},
       login:{integerValue:String(Math.floor(now/1000))}});
     const lookup=()=>({localId:uid,email,emailVerified:true,mfaInfo:[{totpInfo:{},mfaEnrollmentId:'practice'}]});
     let id,creates=0,mails=0;
@@ -71,16 +71,17 @@ test('private invitation timer against local Firestore and Auth',()=>{
       if(scenario==='mailFailure')throw Error('offline');
       request(auth+'accounts:sendOobCode?key=demo-key',{requestType:'PASSWORD_RESET',email:address});
     });
-    if(scenario==='success')run();else assert.throws(run);
+    if(['admin','success'].includes(scenario))run();else assert.throws(run);
     assert.throws(run);
     assert.equal(creates,['forbidden','expired'].includes(scenario)?0:1);
-    const pending=['success','mailFailure'].includes(scenario);
+    const pending=['success','admin','mailFailure'].includes(scenario);
     assert.equal(mails,pending?1:0);
     if(!id)continue;
     assert.throws(()=>db('/access/'+id));
     if(!pending){assert.throws(()=>db('/users/'+id));continue}
     assert.equal(db('/users/'+id).fields.pending.booleanValue,true);
-    if(scenario==='success'){
+    if(scenario==='admin')assert.equal(db('/users/'+id).fields.passwordAccess.booleanValue,false);
+    if(['admin','success'].includes(scenario)){
       const inbox=request('http://127.0.0.1:9099/emulator/v1/projects/demo-spark-care/oobCodes');
       const mail=inbox.oobCodes.filter(c=>c.email===target&&c.requestType==='PASSWORD_RESET');
       assert.equal(mail.length,1);

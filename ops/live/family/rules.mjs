@@ -1,5 +1,5 @@
 import {rules} from '../invitations-only.mjs';
-export function familyRules(until){
+export function familyRules(until,legacy=false){
   if(!Number.isSafeInteger(until))throw Error('Missing expiry');
   const end='    match /{document=**}';
   if(!rules.includes(end))throw Error('Missing lock');
@@ -25,7 +25,7 @@ export function familyRules(until){
     match /inviteRequests/{id} {
       function family(d) {
         return d.keys().hasOnly(['actor','email','name','role','factorId','login','createdAt'])
-          && d.actor == id && d.role == 'Family' && d.createdAt == request.time
+          && d.actor == id && ${legacy?"d.role == 'Family'":"d.role in ['Family','Administrator']"} && d.createdAt == request.time
           && d.login == request.auth.token.auth_time && d.login * 1000 > request.time.toMillis()-240000
           && d.factorId == request.auth.token.firebase.second_factor_identifier
           && d.name is string && d.name.size()>0 && d.name.size()<=100

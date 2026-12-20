@@ -3,7 +3,7 @@ export function accountPanel({root,user,role,request,send,live,queue,familyPrevi
   const box=document.createElement('details');
   box.className='fold';
   box.id='accountPanel';
-  const roles=familyPreview?['Family']:role==='Administrator'?['Carer','Care Manager','Family','Administrator']:['Carer'];
+  const roles=familyPreview&&role==='Administrator'?['Family','Administrator']:role==='Administrator'?['Carer','Care Manager','Family','Administrator']:['Carer'];
   box.innerHTML=`<summary>User management</summary>
   <form><label>Name<input name="name" required maxlength="100"></label>
   <label>Email<input name="email" type="email" autocomplete="off" required maxlength="254"></label>
@@ -11,6 +11,13 @@ export function accountPanel({root,user,role,request,send,live,queue,familyPrevi
   <button type="button">Add user</button></form><p role="status"></p><div></div>`;
   root.prepend(box);
   const form=box.querySelector('form'),message=box.querySelector('p'),list=box.querySelector('div');
+  if(familyPreview){
+    const select=form.elements.role;
+    select.required=true;
+    select.prepend(new Option('Choose a role','',true,true));
+    select.value='';
+    form.elements.email.autocomplete='off';
+  }
   const current=()=>live()&&box.isConnected;
   let busy=false;
   async function run(task){
@@ -49,7 +56,7 @@ export function accountPanel({root,user,role,request,send,live,queue,familyPrevi
     const job=await queue();
     if(!current())return;
     add.disabled=!!job;
-    if(!job){message.textContent=familyPreview?'Ready for one family invitation.':'No invitation waiting. Check the user list before resending.';return}
+    if(!job){message.textContent=familyPreview?'Choose a role and enter the recipient’s own email.':'No invitation waiting. Check the user list before resending.';return}
     if(familyPreview&&job.state==='processed'){message.textContent='Request processed. Ask the recipient to check their inbox and spam folder.';return}
     const expired=Date.now()>=job.login*1000+600000;
     const state=job.state==='mailPending'?'Setup email unconfirmed. Check with the administrator.':
@@ -71,7 +78,7 @@ export function accountPanel({root,user,role,request,send,live,queue,familyPrevi
   form.querySelector('button').onclick=()=>{
     if(!form.reportValidity())return;
     const input=Object.fromEntries(new FormData(form));
-    if(!confirm(familyPreview?'Send a real setup email to '+input.email+' for Family access? They can see full care and medication history once activated at launch.':'Invite '+input.email+' as '+input.role+' with full care and medication history?'))return;
+    if(!confirm(familyPreview?'Send a real setup email to '+input.email+' as '+input.role+'? '+(input.role==='Administrator'?'Administrators can manage users and medicines. Two-step sign-in is required. ':'')+'They can see full care and medication history once activated at launch.':'Invite '+input.email+' as '+input.role+' with full care and medication history?'))return;
     run(async()=>{
       if(queue){
         add.disabled=true;
