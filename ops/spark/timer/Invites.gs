@@ -95,14 +95,37 @@ function processInvite(root,job,db,lookup,create,send,mark=()=>{}){
       return doc.fields;
     }
     const p=read('users'),g=read('access');
-    mark('PROFILE CHECK');
+    // Only fixed labels reach Script Properties. Never include account details.
+    mark('PROFILE ROLE');
     const r=p.role.stringValue;
-    check(p.active.booleanValue===true&&p.email.stringValue===user.email&&g.uid.stringValue===uid&&
-      g.email.stringValue===user.email&&g.factorId.stringValue===f.factorId.stringValue&&
-      (f.factorId.stringValue!=='verified-password'||(r==='Care Manager'&&p.passwordAccess?.booleanValue===true))&&
-      g.fullLog.booleanValue===true&&g.role.stringValue===r&&Date.parse(g.revokedAt.timestampValue)<login&&
-      ((r==='Administrator'&&['Administrator','Care Manager','Carer','Family'].includes(role))||
-        (r==='Care Manager'&&role==='Carer'))&&created<=Date.now()&&Date.now()-login<600000);
+    mark('PROFILE ACTIVE');
+    check(p.active.booleanValue===true);
+    mark('PROFILE EMAIL');
+    check(p.email.stringValue===user.email);
+    mark('ACCESS ID');
+    check(g.uid.stringValue===uid);
+    mark('ACCESS EMAIL');
+    check(g.email.stringValue===user.email);
+    mark('ACCESS FACTOR');
+    check(g.factorId.stringValue===f.factorId.stringValue);
+    mark('PASSWORD POLICY');
+    check(f.factorId.stringValue!=='verified-password'||(r==='Care Manager'&&p.passwordAccess?.booleanValue===true));
+    mark('ACCESS HISTORY');
+    check(g.fullLog.booleanValue===true);
+    mark('ACCESS ROLE');
+    check(g.role.stringValue===r);
+    mark('ACCESS TIMESTAMP');
+    const revoked=Date.parse(g.revokedAt.timestampValue);
+    check(Number.isFinite(revoked));
+    mark('SESSION REVOKED');
+    check(revoked<login);
+    mark('INVITE ROLE');
+    check((r==='Administrator'&&['Administrator','Care Manager','Carer','Family'].includes(role))||
+        (r==='Care Manager'&&role==='Carer'));
+    mark('REQUEST CLOCK');
+    check(created<=Date.now());
+    mark('SESSION EXPIRED');
+    check(Date.now()-login<600000);
     mark(extra.length?'SAVE PROFILE':'CLAIM');
     return commit({writes:[change(version,state,extra[0]?.update.name.split('/').pop()),...extra,...versions]});
   }

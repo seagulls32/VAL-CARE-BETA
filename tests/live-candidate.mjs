@@ -83,3 +83,28 @@ test('timer reports only a fixed stage and HTTP code and never retries stale or 
   assert.equal(lookups,1);
   assert.deepEqual(reports,[['INVITE_CHECK','SENDER LOOKUP HTTP 403']]);
 });
+
+test('profile failures report a specific safe label before writes or mail',async()=>{
+  const {runInNewContext}=await import('node:vm');
+  const invite=runInNewContext(await readFile('ops/live/Invites.gs','utf8')+'\nprocessInvite');
+  const str=stringValue=>({stringValue}),yes={booleanValue:true};
+  const email='admin@example.invalid',root='fixture',uid='sender';
+  const profile={active:yes,role:str('Administrator'),email:str(email)};
+  const grant={...profile,fullLog:yes,uid:str(uid),factorId:str('factor'),revokedAt:{timestampValue:new Date(0).toISOString()}};
+  const lookup=()=>({localId:uid,email,emailVerified:true,mfaInfo:[{totpInfo:{},mfaEnrollmentId:'factor'}]});
+  for(const [expected,patch,age] of [
+    ['ACCESS EMAIL',{email:str('different')},0],
+    ['ACCESS TIMESTAMP',{revokedAt:{timestampValue:'invalid'}},0],
+    ['SESSION REVOKED',{revokedAt:{timestampValue:new Date().toISOString()}},0],
+    ['SESSION EXPIRED',{},610000]
+  ]){
+    const now=Date.now()-age;
+    const fields={actor:str(uid),email:str('other@example.invalid'),name:str('Other'),role:profile.role,
+      factorId:grant.factorId,createdAt:{timestampValue:new Date(now).toISOString()},login:{integerValue:String(Math.floor(now/1000))}};
+    let label;
+    const db=path=>({name:root+path,updateTime:'v',fields:path==='/users/sender'?profile:{...grant,...patch}});
+    assert.throws(()=>invite(root,{fields,name:root+'/inviteRequests/sender',updateTime:'v'},db,lookup,
+      assert.fail,assert.fail,value=>{label=value}),/Invitation denied/);
+    assert.equal(label,expected);
+  }
+});
