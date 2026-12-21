@@ -108,3 +108,29 @@ test('profile failures report a specific safe label before writes or mail',async
     assert.equal(label,expected);
   }
 });
+
+test('live shortcut uses the original PNGs and starts on the live dashboard',async t=>{
+  const {mkdtemp,mkdir,writeFile,rm}=await import('node:fs/promises');
+  const {tmpdir}=await import('node:os');
+  const {addHomeScreen}=await import('../ops/live/home-screen.mjs');
+  const root=await mkdtemp(tmpdir()+'/care-icon-');
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const dir=root+'/public/';
+  await mkdir(dir);
+  await writeFile(dir+'index.html','<meta name="theme-color" content="#234653">');
+  const hosting=await addHomeScreen(root);
+  const page=await readFile(dir+'index.html','utf8');
+  const manifest=JSON.parse(await readFile(dir+'manifest.webmanifest'));
+  assert.equal(manifest.short_name,'Val Care');
+  assert.equal(new URL(manifest.start_url,'https://care-records-live.web.app/manifest.webmanifest').href,'https://care-records-live.web.app/');
+  assert.ok(page.includes('href="/manifest.webmanifest"'));
+  for(const n of [48,180,192,512]){
+    const path='icons/val-'+n+'.png';
+    assert.ok(page.includes('/'+path)||manifest.icons.some(i=>i.src===path));
+    const bytes=await readFile(dir+path);
+    assert.deepEqual(bytes,await readFile(path));
+    assert.equal(bytes.readUInt32BE(16),n);
+    assert.equal(bytes.readUInt32BE(20),n);
+  }
+  assert.ok(hosting.headers[0].headers.some(h=>h.value.includes("manifest-src 'self'")));
+});

@@ -1,3 +1,4 @@
+import {addHomeScreen} from './home-screen.mjs';
 // Run after npm run build. Private staging only, never merge into beta hosting.
 import {mkdtemp,mkdir,copyFile,writeFile,readFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -15,10 +16,6 @@ await put('public/setup.html',setup);
 await put('private/Invites.gs',worker);
 await put('private/appsscript.json',manifest);
 await put('private/firestore.rules',rules);
-const {hosting}=JSON.parse(await readFile(new URL('firebase.json',import.meta.url)));
-hosting.public='public';
-hosting.cleanUrls=true;
-hosting.headers[0].headers.find(h=>h.key==='Content-Security-Policy').value=
-  "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const hosting=await addHomeScreen(root);
 await put('firebase.json',JSON.stringify({hosting,firestore:{rules:'private/firestore.rules'}},null,2));
 console.log(root);
