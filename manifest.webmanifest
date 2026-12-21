@@ -1,0 +1,13 @@
+{
+  "name": "Val’s Care Record",
+  "short_name": "Val Care",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "theme_color": "#234653",
+  "background_color": "#edf3f5",
+  "icons": [
+    {"src":"icons/val-192.png","sizes":"192x192","type":"image/png"},
+    {"src":"icons/val-512.png","sizes":"512x512","type":"image/png"}
+  ]
+}

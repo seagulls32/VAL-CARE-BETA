@@ -1,0 +1,38 @@
+<!doctype html><html lang="en-GB">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Care records | Authenticator</title>
+<style>
+[hidden]{display:none!important}
+body{background:#edf3f5;color:#214652;font:1rem/1.5 system-ui;margin:0;padding:5vw}
+main{max-width:26rem;margin:auto;border-top:6px solid #19756d;border-radius:12px;background:white;padding:20px}
+h1{font-size:1.5rem;line-height:1.2}strong{color:#176a63}
+input,button{box-sizing:border-box;display:block;margin:8px 0 16px;padding:12px;width:100%;font:inherit;border-radius:8px;border:1px solid #456}
+button{background:#12655e;color:white;border:none;font-weight:600}
+dialog::backdrop{background:#102732aa}dialog{overflow-wrap:anywhere}
+[role=status]{font-weight:600}
+</style>
+<main><strong>Care records</strong><h1>Authenticator setup</h1>
+<p>Use your own care account email and care password. No Google account needed. Care records stay closed.</p>
+<p>Never share your password, setup key or codes. Avoid screenshots.</p>
+<p role="status" id="progress">Checking the site…</p>
+<form hidden method="post">
+<label>Care account email<input type="email" required autocomplete="username" autocapitalize="none"></label>
+<details><summary>Need another password setup email?</summary>
+<p>Check your inbox and spam folder for the first email. If needed, enter your address above and request another link. Choose a unique care password of at least 15 characters. Return here afterwards.</p>
+<button type="button" id="passwordLink">Resend password setup link</button></details>
+<label>Care app password<input type="password" required autocomplete="current-password"></label>
+<p>First time here? Complete each step once. If you already have a code, go to step 3.</p>
+<ol>
+<li><button type="button" id="verify">Verify email</button></li>
+<li><details><summary>What can I use for codes?</summary>
+<p>Use a time-based authenticator on your own locked phone. Google Authenticator can work without a Google account. If your phone already supports time-based verification codes, you can use that instead. Check how to recover access if you lose your phone before starting.</p></details>
+<button type="button" id="start">Set up authenticator</button></li>
+<li><button type="button">Check two-step sign-in</button></li>
+</ol>
+</form>
+<button id="again" hidden>Start a fresh sign-in</button>
+</main>
+<script type="module" src="./setup.js"></script>
+</html>

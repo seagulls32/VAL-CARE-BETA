@@ -1,0 +1,78 @@
+    function worker() {
+      return request.auth != null && request.auth.uid == 'practice-invite-worker'
+        && request.auth.token.aud == 'demo-spark-care'
+        && request.auth.token.invitationWorker == true
+        && request.auth.token.firebase.sign_in_provider == 'password'
+        && request.auth.token.auth_time * 1000 > request.time.toMillis() - 600000;
+    }
+    function freshProof(d) {
+      return d.login * 1000 <= request.time.toMillis()
+        && d.login * 1000 > request.time.toMillis() - 600000;
+    }
+    function validSender(uid,d) {
+      let p = get(/databases/$(database)/documents/users/$(uid)).data;
+      let g = get(/databases/$(database)/documents/access/$(uid)).data;
+      return d.actor == uid && freshProof(d) && p.active == true && p.email == g.email
+        && g.uid == uid && g.fullLog == true && g.factorId == d.factorId && g.role == p.role
+        && g.revokedAt.toMillis() < d.login * 1000
+        && (p.role == 'Administrator' || (p.role == 'Care Manager' && d.role == 'Carer'));
+    }
+    match /inviteRequests/{uid} {
+      allow list: if worker();
+      allow update: if worker() && validSender(uid,resource.data)
+        && ((!('state' in resource.data) && request.resource.data.state == 'claimed'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state']))
+        || (resource.data.state == 'claimed' && request.resource.data.state == 'mailPending'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state','target'])
+          && getAfter(/databases/$(database)/documents/users/$(request.resource.data.target)).data.createdBy == uid));
+      allow delete: if worker() && resource.data.state == 'mailPending'
+        && getAfter(/databases/$(database)/documents/inviteReceipts/$(resource.data.target)).data.actor == uid;
+    }
+    match /inviteReceipts/{uid} {
+      allow create: if worker() && request.resource.data.keys().hasOnly(['actor','state','requestedAt'])
+        && request.resource.data.state == 'mailRequested'
+        && get(/databases/$(database)/documents/inviteRequests/$(request.resource.data.actor)).data.target == uid;
+    }
+    match /activationRequests/{uid} {
+      allow list: if worker();
+      allow delete: if worker() && getAfter(/databases/$(database)/documents/access/$(uid)).data.factorId == resource.data.factorId;
+    }
+    match /users/{uid} {
+      function invited(p) {
+        let job = get(/databases/$(database)/documents/inviteRequests/$(p.createdBy)).data;
+        return job.state == 'claimed' && p.email == job.email && p.role == job.role && p.name == job.name
+          && p.active == true && p.pending == true && p.createdAt == request.time
+          && p.passwordAccess == (p.role in ['Care Manager','Carer','Family'])
+          && p.keys().hasOnly(['passwordAccess','email','role','name','active','pending','createdAt','createdBy'])
+          && getAfter(/databases/$(database)/documents/inviteRequests/$(p.createdBy)).data.target == uid;
+      }
+      allow get: if worker() && (exists(/databases/$(database)/documents/inviteRequests/$(uid))
+        || exists(/databases/$(database)/documents/activationRequests/$(uid)));
+      allow create: if worker() && uid != request.auth.uid && invited(request.resource.data);
+      allow update: if worker() && resource.data.pending == true && request.resource.data.pending == false
+        && request.resource.data.activatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['activatedAt','pending'])
+        && !exists(/databases/$(database)/documents/access/$(uid))
+        && existsAfter(/databases/$(database)/documents/access/$(uid));
+    }
+    match /displayNames/{uid} {
+      allow create: if worker() && !exists(/databases/$(database)/documents/users/$(uid))
+        && request.resource.data.keys().hasOnly(['name'])
+        && request.resource.data.name == getAfter(/databases/$(database)/documents/users/$(uid)).data.name;
+    }
+    match /access/{uid} {
+      function bound(g) {
+        let p = get(/databases/$(database)/documents/users/$(uid)).data;
+        let proof = get(/databases/$(database)/documents/activationRequests/$(uid)).data;
+        return freshProof(proof)
+          && (proof.factorId != 'verified-password' || (p.get('passwordAccess',false) == true
+            && p.role in ['Care Manager','Carer','Family'])) && p.createdAt.toMillis() < proof.login * 1000
+          && p.active == true && p.pending == true && g.uid == uid && g.email == p.email
+          && g.role == p.role && g.factorId == proof.factorId && g.fullLog == true
+          && g.revokedAt == request.time && g.keys().hasOnly(['uid','email','role','factorId','fullLog','revokedAt'])
+          && !existsAfter(/databases/$(database)/documents/activationRequests/$(uid))
+          && getAfter(/databases/$(database)/documents/users/$(uid)).data.pending == false;
+      }
+      allow get: if worker() && exists(/databases/$(database)/documents/inviteRequests/$(uid));
+      allow create: if worker() && uid != request.auth.uid && bound(request.resource.data);
+    }
