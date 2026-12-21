@@ -3,11 +3,11 @@ import {backupRecipient,sealSnapshot} from './backup-age.mjs';
 
 const root='https://www.googleapis.com';
 const files='/drive/v3/files';
-export async function uploadSnapshot(snapshot,{folder,token,publicKey,request=fetch}){
+export async function uploadSnapshot(snapshot,{folder,token,publicKey,request=fetch,rehearsal=false}){
   if(!/^[a-zA-Z0-9_-]+$/.test(folder)||!token||snapshot.version!==3)throw Error('Invalid backup configuration');
   const {recipient}=backupRecipient(publicKey);
   // A rotated or mistyped recipient must never retire another key's recovery copies.
-  const marker='val-care-age-'+recipient;
+  const marker=(rehearsal?'fictional-age-':'val-care-age-')+recipient;
   async function call(path,options={}){
     const res=await request(root+path,{...options,redirect:'error',signal:AbortSignal.timeout(90000),
       headers:{Authorization:'Bearer '+token,...options.headers}});
@@ -15,10 +15,10 @@ export async function uploadSnapshot(snapshot,{folder,token,publicKey,request=fe
     return res;
   }
   const info=await (await call(files+'/'+folder+'?fields=mimeType,trashed,permissions(type,role)')).json();
-  if(info.trashed||info.mimeType!=='application/vnd.google-apps.folder'||info.permissions?.length!==1||
+  if(info.trashed!==false||info.mimeType!=='application/vnd.google-apps.folder'||info.permissions?.length!==1||
     info.permissions[0].role!=='owner'||info.permissions[0].type!=='user')throw Error('Private folder required');
   const archive=await sealSnapshot(snapshot,recipient);
-  const metadata={name:'val-care-'+randomUUID()+'.age',parents:[folder],appProperties:{archive:marker}};
+  const metadata={name:(rehearsal?'Val-Care-Fictional-':'val-care-')+randomUUID()+'.age',parents:[folder],appProperties:{archive:marker}};
   const boundary=randomUUID();
   const body=Buffer.concat([Buffer.from('--'+boundary+'\r\nContent-Type: application/json\r\n\r\n'+
     JSON.stringify(metadata)+'\r\n--'+boundary+'\r\nContent-Type: application/octet-stream\r\n\r\n'),
@@ -29,6 +29,7 @@ export async function uploadSnapshot(snapshot,{folder,token,publicKey,request=fe
   if(!uploaded.id||!Number.isFinite(Date.parse(uploaded.createdTime)))throw Error('Missing upload receipt');
   const copy=Buffer.from(await (await call(files+'/'+uploaded.id+'?alt=media')).arrayBuffer());
   if(!copy.equals(archive))throw Error('Upload mismatch');
+  if(rehearsal)return {id:uploaded.id,pruned:0};
   // Only the offline owner can verify decryption.
   const cutoff=Date.parse(uploaded.createdTime)-14*86400000;
   const query=new URLSearchParams({

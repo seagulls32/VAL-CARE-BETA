@@ -49,3 +49,30 @@ Version 3 includes access, inviteRequests, inviteReceipts and activationRequests
 Encrypted recovery still accepts version 2. Authentication identities and factors
 are separate. Keep restored grants and queues isolated until reviewed against
 current identities and suspensions. Never replay pending requests automatically.
+
+### Daily Actions backup (inactive template)
+
+Keep daily-backup.yml.example outside .github/workflows until reviewed and approved.
+Release only the backup dependencies, locked package files and reviewed workflow to
+main. Restrict care-backup to main and protect changes to main, including actions,
+scripts and dependencies. Keep repository variable ENABLE_DAILY unset during setup.
+The template uses a standard Ubuntu runner for at most 15 minutes per scheduled
+attempt (465 minutes in 31 days). Check current GitHub billing, Spark read and
+egress quotas and Drive space before enabling. Full snapshots grow with history.
+GitHub schedules may be delayed or disabled after inactivity in a public repository.
+Enable failure notifications and monitor for missing daily files independently.
+
+Leave DRIVE_FOLDER and BACKUP_AGE_RECIPIENT unchanged. Add LIVE_FOLDER as an
+environment secret and LIVE_RECIPIENT as an environment variable in care-backup.
+The folder must be accessible to the existing drive.file client. A private folder
+alone does not grant that access. Run the manual fictional transfer and decrypt
+the downloaded file with the separately stored recovery copy before activation.
+Manual runs skip Google federation and retention.
+
+Provision a separate live read-only service account. Restrict Google federation to
+the immutable repository and owner IDs, main ref, scheduled event, care-backup
+environment and exact reviewed workflow ref. Deny manual tokens at the provider.
+Set LIVE_BACKUP_PROVIDER only after verifying the binding and read-only access.
+After explicit approval, set ENABLE_DAILY=yes at repository level for 02:17 UTC.
+Remove it to stop future runs. Check the first encrypted transfer and alert delivery.
+Snapshots cover Firestore app collections only. Handle Auth recovery separately.

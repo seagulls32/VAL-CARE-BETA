@@ -10,7 +10,10 @@ export async function collectSnapshot(readPage, readTime) {
     let pageToken;
     do {
       const page = await readPage({collection:name,readTime,pageToken});
-      if (!page || !Array.isArray(page.documents ?? [])) throw new Error('Invalid snapshot response');
+      if (!page || typeof page!=='object' || Array.isArray(page) ||
+          Object.keys(page).some(key=>!['documents','nextPageToken'].includes(key)) ||
+          ('documents' in page && !Array.isArray(page.documents)) ||
+          ('nextPageToken' in page && typeof page.nextPageToken!=='string')) throw new Error('Invalid snapshot response');
       for (const document of page.documents ?? []) {
         const path = document.name?.split('/documents/')[1];
         if (!path || path.split('/').length !== name.split('/').length+1 || !path.startsWith(name+'/') || ids.has(path)) throw new Error('Invalid or duplicate document');

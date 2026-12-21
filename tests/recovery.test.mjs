@@ -55,7 +55,7 @@ test('Drive requires private folder and verified ciphertext before scoped retent
   const request=async(url,options)=>{
     const path=new URL(url).pathname;
     if(path.endsWith('/folder'))return Response.json({mimeType:'application/vnd.google-apps.folder',
-      permissions:shared?[]:[{role:'owner',type:'user'}]});
+      trashed:false,permissions:shared?[]:[{role:'owner',type:'user'}]});
     if(path.startsWith('/upload/')){
       assert.ok(!options.body.includes('Fictional'));
       const start=options.body.indexOf('age-encryption.org/v1');
