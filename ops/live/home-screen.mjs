@@ -5,12 +5,13 @@ const dir=join(root,'public');
 const file=join(dir,'index.html');
 const page=await readFile(file,'utf8');
 const anchor='<meta name="theme-color"';
-if(page.split(anchor).length!==2||page.includes('rel="manifest"'))throw Error('Unexpected page');
+
 const links='<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" sizes="180x180" href="/icons/val-180.png"><link rel="icon" type="image/png" sizes="48x48" href="/icons/val-48.png"><link rel="icon" type="image/png" sizes="192x192" href="/icons/val-192.png"><meta name="apple-mobile-web-app-title" content="Val Care">';
+if(page.split(anchor).length!==2||page.includes('rel="manifest"')&&!page.includes(links+anchor))throw Error('Unexpected page');
 await mkdir(join(dir,'icons'));
 for(const path of ['manifest.webmanifest',...[48,180,192,512].map(n=>'icons/val-'+n+'.png')])
   await copyFile(new URL('../../'+path,import.meta.url),join(dir,path));
-await writeFile(file,page.replace(anchor,links+anchor));
+await writeFile(file,page.includes(links+anchor)?page:page.replace(anchor,links+anchor));
 const {hosting}=JSON.parse(await readFile(new URL('firebase.json',import.meta.url)));
 hosting.public='public';
 hosting.cleanUrls=true;

@@ -1,3 +1,4 @@
+import {signInFeedback} from './sign-in-feedback.mjs';
 import {addHomeScreen} from './home-screen.mjs';
 // Run after npm run build. Private staging only, never merge into beta hosting.
 import {mkdtemp,mkdir,copyFile,writeFile,readFile} from 'node:fs/promises';
@@ -11,7 +12,7 @@ for(const dir of ['public','private'])await mkdir(join(root,dir));
 const put=(name,data)=>writeFile(join(root,name),data,{flag:'wx',mode:0o600});
 for(const name of ['firebase-auth.js','firebase-app.js','firebase-firestore.js','sign-out.mjs'])
   await copyFile(join('hosting',name),join(root,'public',name));
-await put('public/index.html',index);
+await put('public/index.html',signInFeedback(index));
 await put('public/setup.html',setup);
 await put('private/Invites.gs',worker);
 await put('private/appsscript.json',manifest);

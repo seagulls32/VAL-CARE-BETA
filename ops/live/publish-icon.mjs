@@ -4,6 +4,8 @@ import {mkdtemp,mkdir,writeFile,readFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {addHomeScreen} from './home-screen.mjs';
+import {signInFeedback} from './sign-in-feedback.mjs';
+const feedback=process.argv.includes('--feedback');
 const project='care-records-live';
 const expected={
  'index.html':'975e21f6784d5ec00f85585a1ce65ad03d91c152df3068ba54123e70800273a2',
@@ -14,6 +16,7 @@ const expected={
  'firebase-firestore.js':'27311a357b7768b3d1d2195d6cd71de3df13e69dd8416a7e07c00660b8b85f49'
 };
 
+if(feedback)expected['index.html']='f9e8d536e4ad8742f83f0d1b6819c504d57b24ffc8dc929848cf6ae4fc3f8560';
 const root=await mkdtemp(join(tmpdir(),'icon-'));
 const dir=join(root,'public');
 await mkdir(dir);
@@ -24,13 +27,17 @@ for(const [name,hash] of Object.entries(expected)){
   if(createHash('sha256').update(bytes).digest('hex')!==hash)throw Error('Unexpected live file '+name);
   await writeFile(join(dir,name),bytes);
 }
+if(feedback){
+  const file=join(dir,'index.html');
+  await writeFile(file,signInFeedback(await readFile(file,'utf8')));
+}
 const hosting=await addHomeScreen(root);
 await writeFile(join(root,'firebase.json'),JSON.stringify({hosting}));
-console.log('ICON BUILD VERIFIED');
+console.log(feedback?'SIGN-IN BUILD VERIFIED':'ICON BUILD VERIFIED');
 if(process.argv[2]==='--publish'){
   execFileSync('npx',['--yes','firebase-tools@15.39.0','deploy','--only','hosting','--project',project,'--non-interactive'],{cwd:root,stdio:'inherit'});
   for(const name of [...Object.keys(expected),'manifest.webmanifest',...[48,180,192,512].map(n=>'icons/val-'+n+'.png')]){
     if(!read(name).equals(await readFile(join(dir,name))))throw Error('Check published '+name);
   }
-  console.log('LIVE ICON VERIFIED');
+  console.log(feedback?'LIVE SIGN-IN VERIFIED':'LIVE ICON VERIFIED');
 }
