@@ -219,3 +219,29 @@ test('password activation requires an eligible profile, verified address and no 
     assert.equal(db('/access/'+uid).fields.factorId.stringValue,'verified-password');
   }
 });
+
+test('sender versions are checked at both commits without opening a transaction',()=>{
+  for(const path of ['users','access'])for(const stage of [1,2]){
+    const uid=randomUUID(),email=uid+'@example.invalid',now=Date.now();
+    const profile={role:str('Administrator'),email:str(email),active:yes};
+    const grant={...profile,uid:str(uid),factorId:str('practice'),fullLog:yes,revokedAt:{timestampValue:new Date(0).toISOString()}};
+    const set=(name,fields)=>db('/'+name+'/'+uid,{fields},'PATCH');
+    set('users',profile);set('access',grant);
+    const job=set('inviteRequests',{actor:str(uid),email:str('test@example.invalid'),factorId:str('practice'),name:str('Practice'),
+      role:str('Administrator'),createdAt:{timestampValue:new Date(now).toISOString()},login:{integerValue:String(Math.floor(now/1000))}});
+    let commits=0,creates=0,sends=0;
+    const client=(url,body)=>{
+      if(url===':commit'&&++commits===stage){
+        // Even an unrelated edit invalidates the version, while the role stays authorised.
+        set(path,{...(path==='users'?profile:grant),revision:str('changed')});
+      }
+      return worker(url,body);
+    };
+    const lookup=()=>({localId:uid,email,emailVerified:true,mfaInfo:[{totpInfo:{},mfaEnrollmentId:'practice'}]});
+    assert.throws(()=>processInvite(root,job,client,lookup,()=>{creates++;return randomUUID()},()=>sends++));
+    assert.equal(commits,stage);
+    assert.equal(creates,stage-1);
+    assert.equal(sends,0);
+    assert.equal(db('/inviteRequests/'+uid).fields.state?.stringValue,stage===1?undefined:'claimed');
+  }
+});

@@ -84,24 +84,27 @@ function processInvite(root,job,db,lookup,create,send,mark=()=>{}){
       (f.factorId.stringValue==='verified-password'? !user.mfaInfo?.length :
         user.mfaInfo?.length===1&&factor.totpInfo&&factor.mfaEnrollmentId&&factor.mfaEnrollmentId===f.factorId.stringValue)&&
       Number(user.validSince||0)*1000<=login);
-    mark('TRANSACTION');
-    const transaction=db(':beginTransaction',{}).transaction;
-    check(transaction);
-    try{
-      mark('PROFILE READ');
-      const docs=db(':batchGet',{transaction,documents:['users','access'].map(path=>root+'/'+path+'/'+uid)});
-      const read=path=>docs.find(d=>d.found?.name===root+'/'+path+'/'+uid).found.fields;
-      mark('PROFILE CHECK');
-      const p=read('users'),g=read('access'),r=p.role.stringValue;
-      check(p.active.booleanValue===true&&p.email.stringValue===user.email&&g.uid.stringValue===uid&&
-        g.email.stringValue===user.email&&g.factorId.stringValue===f.factorId.stringValue&&
-        (f.factorId.stringValue!=='verified-password'||(r==='Care Manager'&&p.passwordAccess?.booleanValue===true))&&
-        g.fullLog.booleanValue===true&&g.role.stringValue===r&&Date.parse(g.revokedAt.timestampValue)<login&&
-        ((r==='Administrator'&&['Administrator','Care Manager','Carer','Family'].includes(role))||
-          (r==='Care Manager'&&role==='Carer'))&&created<=Date.now()&&Date.now()-login<600000);
-      mark(extra.length?'SAVE PROFILE':'CLAIM');
-      return commit({transaction,writes:[change(version,state,extra[0]?.update.name.split('/').pop()),...extra]});
-    }catch(e){try{db(':rollback',{transaction})}catch{}throw e}
+    // Optimistic commit like the Firestore web SDK. Fail if either sender document changed.
+    mark('PROFILE READ');
+    const versions=[];
+    function read(path){
+      const suffix='/'+path+'/'+uid;
+      const doc=db(suffix);
+      check(doc.name===root+suffix&&doc.updateTime&&doc.fields);
+      versions.push({verify:doc.name,currentDocument:{updateTime:doc.updateTime}});
+      return doc.fields;
+    }
+    const p=read('users'),g=read('access');
+    mark('PROFILE CHECK');
+    const r=p.role.stringValue;
+    check(p.active.booleanValue===true&&p.email.stringValue===user.email&&g.uid.stringValue===uid&&
+      g.email.stringValue===user.email&&g.factorId.stringValue===f.factorId.stringValue&&
+      (f.factorId.stringValue!=='verified-password'||(r==='Care Manager'&&p.passwordAccess?.booleanValue===true))&&
+      g.fullLog.booleanValue===true&&g.role.stringValue===r&&Date.parse(g.revokedAt.timestampValue)<login&&
+      ((r==='Administrator'&&['Administrator','Care Manager','Carer','Family'].includes(role))||
+        (r==='Care Manager'&&role==='Carer'))&&created<=Date.now()&&Date.now()-login<600000);
+    mark(extra.length?'SAVE PROFILE':'CLAIM');
+    return commit({writes:[change(version,state,extra[0]?.update.name.split('/').pop()),...extra,...versions]});
   }
   // Claim before external effects. Never replay a claimed or ambiguous job.
   const claimed=authorised(job.updateTime,'claimed');
