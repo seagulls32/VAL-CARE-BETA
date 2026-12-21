@@ -34,11 +34,15 @@ test('manual transfer uses fictional data only, scheduled transfer requires sepa
     return Response.json({files:[]});
   }
   const run=patch=>actionsBackup({...env,...patch},request);
-  for(const patch of [{GITHUB_REF:'refs/heads/test'},{LIVE_FOLDER:'old'},{LIVE_RECIPIENT:env.BACKUP_AGE_RECIPIENT},
+  for(const patch of [{GITHUB_REF:'refs/heads/test'},{LIVE_FOLDER:'old'},
+    {LIVE_FOLDER:'https://drive.google.com/drive/folders/old?usp=sharing'},
+    {LIVE_FOLDER:'https://drive.google.com.example.org/drive/folders/new'},
+    {LIVE_FOLDER:'https://drive.google.com/file/d/new/view'},{LIVE_RECIPIENT:env.BACKUP_AGE_RECIPIENT},
     {GITHUB_EVENT_NAME:'schedule'},{FIRESTORE_TOKEN:'fictional'},{GITHUB_EVENT_NAME:'pull_request'}])
     await assert.rejects(run(patch));
   assert.equal(calls,0);
-  await run();
+  await run({LIVE_FOLDER:'https://drive.google.com/drive/folders/new?usp=drive_link'});
+  await run({LIVE_FOLDER:'https://drive.google.com/drive/u/0/folders/new/'});
   assert.equal(reads+lists,0);
   assert.equal((await openArchive(archive,Buffer.from(key))).collections.users[0].fields.label.stringValue,'FICTIONAL RECOVERY TEST');
   const daily={GITHUB_EVENT_NAME:'schedule',ENABLE_DAILY:'yes',FIRESTORE_TOKEN:'fictional'};
