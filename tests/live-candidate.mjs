@@ -53,3 +53,33 @@ test('phone upload matches build and uses quota project only for administrative 
   });
   assert.equal(count,5);
 });
+
+test('timer reports only a fixed stage and HTTP code and never retries stale or claimed invitations',async()=>{
+  const {runInNewContext}=await import('node:vm');
+  const worker=await readFile('ops/live/Invites.gs','utf8');
+  const str=stringValue=>({stringValue});
+  const now=Date.now(),uid='sample',login={integerValue:String(Math.floor(now/1000))};
+  const fields={login,actor:str(uid),name:str('Private'),email:str('private@example.invalid'),
+    role:str('Administrator'),createdAt:{timestampValue:new Date(now).toISOString()},factorId:str('fixture')};
+  const job={name:'projects/care-records-live/databases/(default)/documents/inviteRequests/'+uid,updateTime:'version',fields};
+  let jobs=[job],lookups=0;
+  const reports=[];
+  const poll=runInNewContext(worker+'\npollInvites',{
+    PropertiesService:{getScriptProperties:()=>({getProperty:()=> 'key',setProperty:(...a)=>reports.push(a)}),
+      getUserProperties:()=>({getProperty:()=> 'password'})},
+    ScriptApp:{getOAuthToken:()=> 'mock'},
+    UrlFetchApp:{fetch(url){
+      const reply=(body,status=200)=>({getResponseCode:()=>status,getContentText:()=>JSON.stringify(body)});
+      if(url.includes('signInWithPassword'))return reply({localId:'care-invite-worker-v2',idToken:'worker'});
+      if(url.includes('/activationRequests?'))return reply({});
+      if(url.includes('/inviteRequests?'))return reply({documents:jobs});
+      if(url.endsWith('accounts:lookup')){lookups++;return reply({error:'private@example.invalid'},403)}
+      throw Error('Unexpected call');
+    }}
+  });
+  assert.throws(poll,/^Error: Invitation failed at SENDER LOOKUP HTTP 403$/);
+  jobs=[{...job,fields:{...fields,login:{integerValue:'1'}}},{...job,fields:{...fields,state:str('claimed')}}];
+  poll();
+  assert.equal(lookups,1);
+  assert.deepEqual(reports,[['INVITE_CHECK','SENDER LOOKUP HTTP 403']]);
+});
