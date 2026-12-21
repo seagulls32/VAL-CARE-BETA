@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       confirm:
-        description: Upload one encrypted fictional file to the live backup folder
+        description: Create or reuse a private Drive folder and upload one encrypted fictional file
         type: boolean
         required: true
         default: false
@@ -60,14 +60,13 @@ jobs:
 
           def run():
               recipient = os.environ.pop('RECIPIENT').strip()
-              folder = folder_id(os.environ.pop('FOLDER'))
-              check(folder != folder_id(os.environ.pop('PREVIOUS_FOLDER')))
+              excluded = {folder_id(os.environ.pop(key)) for key in ('FOLDER', 'PREVIOUS_FOLDER')}
+              check(len(excluded) == 2)
               old = os.environ.pop('PREVIOUS_RECIPIENT').strip()
               check(re.fullmatch(r'age1[a-z0-9]{58}', old) and old != recipient)
               creds = json.loads(os.environ.pop('CREDENTIALS'))
               run_id = os.environ['GITHUB_RUN_ID']
               check(re.fullmatch(r'age1[a-z0-9]{58}', recipient))
-              check(re.fullmatch(r'[A-Za-z0-9_-]+', folder))
               check(re.fullmatch(r'[0-9]+', run_id))
               sample = b'VAL CARE FICTIONAL RECOVERY TEST'
               prefix = 'Val-Care-Fictional-'
@@ -103,10 +102,33 @@ jobs:
                   check(perms[0]['role'] == 'owner' and perms[0]['type'] == 'user')
 
               fields = 'trashed,permissions(type,role)'
-              print('Checking private folder access', flush=True)
-              info = json.loads(drive(files + '/' + folder + '?fields=mimeType,' + fields))
+              # Discover only this app's marked destination, including trashed matches.
+              # Never adopt an existing folder based on its display name.
+              marker = {'valCareDestination': 'live-v1'}
+              mime = 'application/vnd.google-apps.folder'
+              query = urlencode({
+                  'q': "appProperties has { key='valCareDestination' and value='live-v1' }",
+                  'spaces': 'drive', 'pageSize': 2,
+                  'fields': 'nextPageToken,incompleteSearch,files(id)'})
+              print('Checking for an app-created backup folder', flush=True)
+              listing = json.loads(drive(files + '?' + query))
+              check(not listing.get('nextPageToken') and not listing.get('incompleteSearch'))
+              matches = listing['files']
+              check(isinstance(matches, list) and len(matches) <= 1)
+              if matches:
+                  folder = matches[0]['id']
+              else:
+                  print('Creating a private folder in My Drive', flush=True)
+                  metadata = {'name': 'Val Care - Live Backups', 'mimeType': mime,
+                              'appProperties': marker}
+                  folder = json.loads(drive(files + '?fields=id', json.dumps(metadata).encode(),
+                                            'application/json'))['id']
+              check(re.fullmatch(r'[A-Za-z0-9_-]+', folder) and folder not in excluded)
+              info = json.loads(drive(files + '/' + folder +
+                                      '?fields=mimeType,ownedByMe,appProperties,' + fields))
               private(info)
-              check(info['mimeType'] == 'application/vnd.google-apps.folder')
+              check(info['mimeType'] == mime and info['ownedByMe'] is True)
+              check(info['appProperties'] == marker)
               print('Private folder verified', flush=True)
               meta = {'name': prefix + run_id + '.age', 'parents': [folder]}
               boundary = secrets.token_hex(24)
