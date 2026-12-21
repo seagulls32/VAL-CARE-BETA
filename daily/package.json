@@ -1,0 +1,7 @@
+{
+  "name": "daily-care-archive",
+  "private": true,
+  "dependencies": {
+    "age-encryption": "0.3.1"
+  }
+}

@@ -1,0 +1,59 @@
+name: Private encrypted backup
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Upload a fictional encrypted snapshot only
+        type: boolean
+        required: true
+        default: false
+  schedule:
+    - cron: '17 2 * * *'
+permissions: {}
+concurrency: care-live-backup
+jobs:
+  backup:
+    if: >-
+      github.repository_id == '1490368817' && github.ref == 'refs/heads/main' &&
+      github.run_attempt == '1' &&
+      ((github.event_name == 'workflow_dispatch' && github.actor_id == '362462608' && inputs.confirm) ||
+       (github.event_name == 'schedule' && vars.CARE_DAILY_APPROVAL == 'activate-v1'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: care-backup
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - working-directory: daily
+        run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+      - if: github.event_name == 'schedule'
+        id: auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+        with:
+          workload_identity_provider: ${{ vars.LIVE_BACKUP_PROVIDER }}
+          service_account: care-backup@care-records-live.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/datastore
+          access_token_lifetime: 900s
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Encrypt and verify transfer
+        working-directory: daily
+        env:
+          ENABLE_DAILY: ${{ vars.CARE_DAILY_APPROVAL }}
+          FIRESTORE_TOKEN: ${{ steps.auth.outputs.access_token }}
+          LIVE_FOLDER: ${{ secrets.LIVE_FOLDER }}
+          DRIVE_FOLDER: ${{ secrets.DRIVE_FOLDER }}
+          DRIVE_CREDENTIALS: ${{ secrets.DRIVE_CREDENTIALS }}
+          LIVE_RECIPIENT: ${{ vars.LIVE_RECIPIENT }}
+          BACKUP_AGE_RECIPIENT: ${{ vars.BACKUP_AGE_RECIPIENT }}
+        run: |
+          if ! node --input-type=module -e 'import {actionsBackup} from "./actions-backup.mjs"; await actionsBackup(process.env)' >/dev/null 2>&1; then
+            echo "::error::Backup verification failed"
+            exit 1
+          fi
+          echo "Encrypted transfer verified"
