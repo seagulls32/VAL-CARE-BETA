@@ -62,12 +62,22 @@ egress quotas and Drive space before enabling. Full snapshots grow with history.
 GitHub schedules may be delayed or disabled after inactivity in a public repository.
 Enable failure notifications and monitor for missing daily files independently.
 
-Leave DRIVE_FOLDER and BACKUP_AGE_RECIPIENT unchanged. Add LIVE_FOLDER as an
-environment secret and LIVE_RECIPIENT as an environment variable in care-backup.
-The folder must be accessible to the existing drive.file client. A private folder
-alone does not grant that access. Run the manual fictional transfer and decrypt
-the downloaded file with the separately stored recovery copy before activation.
-Manual runs skip Google federation and retention.
+Resume after the successful fictional Drive transfer (test-live-folder run 3).
+The owner confirmed local decryption with the phone key. Verify the separate
+paper copy independently. Keep all four existing destination and recipient settings.
+DRIVE_FOLDER and LIVE_FOLDER are both excluded. The scheduled template locates
+the single owner-only folder marked valCareDestination=live-v1. Missing, shared,
+trashed or ambiguous matches stop the export before Firestore access.
+
+backup-access.sh defaults to a no-op. On owner approval use --prepare-identity
+in Cloud Shell on care-records-live. This enables IAM and token services and creates
+a dedicated pool, provider, account and unbound custom role. Stop and inspect any
+partial failure. Verify repository owner ID, provider condition, dedicated pool and
+account permissions. Store the printed provider path as LIVE_BACKUP_PROVIDER.
+Only use --grant-read after separate approval. It grants get/list for all documents
+in the default database, bypassing application rules. No write permission is needed.
+Revoke that conditional IAM binding to remove access. Keep the approved workflow
+filename .github/workflows/daily-backup.yml for the scheduled identity.
 
 Provision a separate live read-only service account. Restrict Google federation to
 the immutable repository and owner IDs, main ref, scheduled event, care-backup

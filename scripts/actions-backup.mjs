@@ -16,14 +16,30 @@ export async function actionsBackup(env,request=fetch){
   if(env.GITHUB_REPOSITORY_ID!=='1490368817'||env.GITHUB_REF!=='refs/heads/main'||
     env.GITHUB_RUN_ATTEMPT!=='1'||(rehearsal?env.GITHUB_ACTOR_ID!=='362462608':
       env.GITHUB_EVENT_NAME!=='schedule'||env.ENABLE_DAILY!=='yes'))throw Error();
-  const folder=folderId(env.LIVE_FOLDER);
+  const manual=folderId(env.LIVE_FOLDER);
   const previous=folderId(env.DRIVE_FOLDER);
   const {recipient:publicKey}=backupRecipient(env.LIVE_RECIPIENT);
-  if(!folder||!previous||folder===previous||
+  if(!manual||!previous||manual===previous||
     publicKey===backupRecipient(env.BACKUP_AGE_RECIPIENT).recipient)throw Error();
   const bearer=env.FIRESTORE_TOKEN;
   if(rehearsal?!!bearer:(!bearer||bearer==='owner'))throw Error();
   const token=await driveToken(env.DRIVE_CREDENTIALS,request);
+  // Select only the folder created in the Drive rehearsal, never a same-name folder.
+  const params=new URLSearchParams({
+    q:"appProperties has { key='valCareDestination' and value='live-v1' }",
+    spaces:'drive',pageSize:'2',fields:'nextPageToken,incompleteSearch,files(id,trashed,ownedByMe,mimeType,permissions(type,role),appProperties)'
+  });
+  const response=await request('https://www.googleapis.com/drive/v3/files?'+params,{
+    headers:{Authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(30000)});
+  if(!response.ok)throw Error();
+  const listing=await response.json();
+  if(listing.incompleteSearch||listing.nextPageToken||!Array.isArray(listing.files)||listing.files.length!==1)throw Error();
+  const [target]=listing.files;
+  const folder=target.id;
+  if(typeof folder!=='string'||!/^[-\w]+$/.test(folder)||folder===manual||folder===previous||
+    target.ownedByMe!==true||target.trashed!==false||target.mimeType!=='application/vnd.google-apps.folder'||
+    target.appProperties?.valCareDestination!=='live-v1'||target.permissions?.length!==1||
+    target.permissions[0].type!=='user'||target.permissions[0].role!=='owner')throw Error();
   const base='https://firestore.googleapis.com/v1/projects/care-records-live/databases/(default)/documents';
   const read=rehearsal?async({collection})=>({documents:[{
     name:'projects/demo/databases/(default)/documents/'+collection+'/example',
